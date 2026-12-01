@@ -22,7 +22,7 @@
 \renewcommand{\arraystretch}{1.12}
 
 \title{\textbf{Predicting Sovereign Credit Rating Changes Using\\ Financial Sentiment and Market Signals}\\[4pt]
-\large Working Paper --- Ongoing Project}
+\large Working Paper --- Phase 1 Report}
 
 \author{
 George Nyatangi\\
@@ -35,13 +35,13 @@ Carnegie Mellon University\\
 \maketitle
 
 \begin{abstract}
-Sovereign credit ratings shape borrowing costs and access to capital, yet they are revised only periodically while markets and financial news move continuously. This project asks whether financial sentiment extracted from text, combined with market and macroeconomic indicators, can give timely information about future sovereign rating changes, with a focus on African and emerging economies. We report the current stage of the work on a yearly panel of 80 countries (29 African) built entirely from documented sources: World Bank indicators, IMF debt and fiscal data from the October 2026 World Economic Outlook, S\&P rating histories for 71 countries, news tone extracted from the GDELT event files, and FinBERT scores of 7,614 dated central-bank speeches from the BIS collection. Every feature uses only information available by the end of the year it describes. Over the test years 2020--2025, only 12 of 420 country-years change broad rating class, and no model beats rating persistence on the class (97.1\% accuracy). On the direction of the next notch move, the strongest predictor is the agencies' own outlook: a rule that moves the rating in the direction of a non-stable outlook recalls 59\% of downgrades at 40\% precision, while the best model, XGBoost with fundamentals and the current rating and outlook, recalls 30\% at 31\% precision. Neither news tone nor central-bank speech tone improves the prediction of next year's downgrades or upgrades beyond fundamentals and the current rating: out of sample, the change in AUC lies between $-0.009$ and $+0.001$, and every 90\% interval includes zero. Ratings of African sovereigns sit about one notch below what fundamentals alone imply ($-1.02$ notches, clustered s.e.\ 0.40), a gap that also reflects governance and payment history, which the model leaves out, and is not by itself evidence of agency bias. An earlier monthly design for 17 countries is reported only to explain why it was replaced: its labels were constant over time and several of its inputs were generated or typed in rather than observed. The binding constraint is the small number of rating events: with 46 downgrades in the test years, country-bootstrap intervals on recall span 20 to 25 percentage points. The next phase adds Moody's and Fitch histories, governance indicators, market spreads and sub-annual horizons.
+Sovereign credit ratings shape borrowing costs and access to capital, yet they are revised only periodically while markets and financial news move continuously. This project asks whether financial sentiment extracted from text, combined with market and macroeconomic indicators, can give timely information about future sovereign rating changes, with a focus on African and emerging economies. We report Phase 1 of the work, on a yearly panel of 80 countries (29 African) built entirely from documented sources: World Bank indicators, IMF debt and fiscal data from the October 2026 World Economic Outlook, S\&P rating histories for 71 countries, news tone extracted from the GDELT event files, and FinBERT scores of 7,614 dated central-bank speeches from the BIS collection. Every feature uses only information available by the end of the year it describes. Over the test years 2020--2025, only 12 of 420 country-years change broad rating class, and no model beats rating persistence on the class (97.1\% accuracy). On the direction of the next notch move, the strongest predictor is the agencies' own outlook: a rule that moves the rating in the direction of a non-stable outlook recalls 59\% of downgrades at 40\% precision, while the best model, XGBoost with fundamentals and the current rating and outlook, recalls 30\% at 31\% precision. Neither news tone nor central-bank speech tone improves the prediction of next year's downgrades or upgrades beyond fundamentals and the current rating: out of sample, the change in AUC lies between $-0.009$ and $+0.001$, and every 90\% interval includes zero. Ratings of African sovereigns sit about one notch below what fundamentals alone imply ($-1.02$ notches, clustered s.e.\ 0.40), a gap that also reflects governance and payment history, which the model leaves out, and is not by itself evidence of agency bias. An earlier monthly design for 17 countries is reported only to explain why it was replaced: its labels were constant over time and several of its inputs were generated or typed in rather than observed. The binding constraint is the small number of rating events: with 46 downgrades in the test years, country-bootstrap intervals on recall span 20 to 25 percentage points. Phase 2 adds Moody's and Fitch histories, outlook changes as targets, governance indicators, market spreads, and sentiment measured monthly around dated rating actions.
 \end{abstract}
 
 \noindent\textbf{Keywords:} sovereign credit ratings; financial sentiment; FinBERT; GDELT; central-bank communication; emerging markets; Africa; rating persistence.
 
 \medskip
-\noindent\textbf{Project status.} The 80-country yearly panel, the rating-class and rating-direction experiments, the regional analysis and the sentiment test are implemented, reproducible from public scripts, and covered by 94 unit tests. The market-signal question (RQ2) awaits bond-spread data for the full panel. Code and data: \url{https://github.com/George-techie/sovereign-credit-rating-prediction}.
+\noindent\textbf{Project status.} This report covers Phase 1: the 80-country yearly panel, the rating-class and rating-direction experiments, the regional analysis and a first sentiment test, all reproducible from public scripts and covered by 94 unit tests. Phase 2 extends the sentiment analysis to higher frequency and more frequent rating events, and adds market data, which the market-signal question (RQ2) needs. Code and data: \url{https://github.com/George-techie/sovereign-credit-rating-prediction}.
 
 %======================================================================
 \section{Introduction}
@@ -71,14 +71,14 @@ Can a hybrid model combining financial sentiment and market signals predict sove
 \item[\textbf{RQ4.}] How does the proposed model compare with simple statistical and rating-persistence baselines, with agency ratings as the observed reference outcomes?
 \end{enumerate}
 
-\subsection{Current stage and contributions so far}
-This paper reports work in progress. The contributions at this stage are:
+\subsection{Phase 1 scope and contributions}
+This paper reports Phase 1 of the project. Its contributions are:
 \begin{itemize}
 \item A yearly panel of 80 countries, 2000--2025, that joins World Bank indicators, IMF debt and fiscal-balance data and S\&P long-term foreign-currency ratings and outlooks, with every feature built only from information up to the year it describes, and every source collected by a public script.
 \item Two text signals measured at the country-year level from dated sources: news tone summarised from the GDELT event files, and FinBERT tone of central bankers' speeches from the BIS collection.
 \item An evaluation of ordered logit, XGBoost and LSTM models against rating persistence on next-year rating class and on the direction of the next notch move, and a test of whether the text signals add predictive power beyond fundamentals and the current rating.
 \item An estimate of the gap between actual ratings and what fundamentals imply, by region, with country-clustered uncertainty.
-\item An account of why an earlier monthly design could not measure rating-change forecasting, and a specification of the data needed for the next phase.
+\item An account of why an earlier monthly design could not measure rating-change forecasting, and a specification of the data and tests for Phase 2.
 \end{itemize}
 
 \subsection{Significance}
@@ -454,14 +454,14 @@ Input timing is not fully point-in-time. The macroeconomic and fiscal data are t
 The regional gap is the clearest finding: African ratings are about one notch below what fundamentals imply, with an interval that excludes zero. It raises questions worth pursuing, but without governance, institutional and payment-history controls it cannot separate agency judgement from omitted factors, and it rests on the 21 African countries that S\&P rates in the source.
 
 %======================================================================
-\section{Next Phase}
+\section{Phase 2}
 %======================================================================
 
-The next phase addresses the event constraint first, then the missing signals. Table~\ref{tab:plan} lists the planned work against the gaps identified above.
+Phase 2 addresses the event constraint first, then the missing signals, and gives the sentiment question a sharper test. Table~\ref{tab:plan} lists the planned work against the gaps identified above.
 
 \begin{table}[t]
 \centering\small
-\caption{Planned work for the next phase.}
+\caption{Planned work for Phase 2.}
 \label{tab:plan}
 \begin{tabularx}{\linewidth}{lL}
 \toprule
@@ -471,6 +471,7 @@ Too few rating events & Parse the Moody's (59 countries) and Fitch (71 countries
 Yearly horizon & Use announcement dates in the rating histories to build forecast origins within the year, with targets at horizons $h\in\{3,6,12\}$ months, so that lead time can be measured.\\
 No market signals & Add government bond yields and spreads from the IMF's financial statistics and OECD rates, so that RQ2 can be tested.\\
 No governance data & Add the World Bank Worldwide Governance Indicators for all 80 countries, and test whether the African gap survives them.\\
+Sentiment at yearly frequency & Measure news and speech tone monthly in the months before each dated S\&P action and outlook change, against matched months without one; test tone as a predictor of outlook changes, which are more frequent than rating changes; add IMF Article IV press releases, which are dated and cover almost every panel country.\\
 Thin text coverage & Complete the central-bank statement collection (including OCR of scanned statements) for countries without BIS speeches; test FinBERT fine-tuned on locally relevant financial text~\citep{terblanche2021}.\\
 Revised data & Use real-time vintages of macroeconomic and fiscal data, and correct known source errors.\\
 Beating the outlook & Model rating moves conditional on the outlook (for example, which negative outlooks end in a downgrade, and when), and report lead time, precision--recall AUC, Brier score and calibration of event probabilities, with country-clustered uncertainty.\\
@@ -489,7 +490,7 @@ predicted from features $\mathbf{x}_{i,\le t}$ built only from information publi
 \section{Conclusion}
 %======================================================================
 
-This project asks whether financial language and market dynamics can add timely information to sovereign risk assessments for African and emerging economies. At this stage, it contributes an 80-country yearly panel built from documented, dated sources, two text signals measured from news and central-bank speeches, and an evaluation of three model families against rating persistence. Persistence is not beaten on the rating class; on the direction of the next move, a rule that follows the agencies' outlooks catches 59\% of downgrades a year ahead, about twice as many as the best model; news and speech tone add no predictive power beyond fundamentals and the current rating; and African sovereigns sit about one notch below what their fundamentals imply. The limit on all of these results is the small number of rating events. The next phase, which adds two more agencies, outlook changes, market spreads, governance indicators and sub-annual horizons, will test the market-signal question and whether the regional gap survives institutional controls.
+This project asks whether financial language and market dynamics can add timely information to sovereign risk assessments for African and emerging economies. At this stage, it contributes an 80-country yearly panel built from documented, dated sources, two text signals measured from news and central-bank speeches, and an evaluation of three model families against rating persistence. Persistence is not beaten on the rating class; on the direction of the next move, a rule that follows the agencies' outlooks catches 59\% of downgrades a year ahead, about twice as many as the best model; news and speech tone add no predictive power beyond fundamentals and the current rating; and African sovereigns sit about one notch below what their fundamentals imply. The limit on all of these results is the small number of rating events. Phase 2, which adds two more agencies, outlook changes, market spreads, governance indicators and sentiment measured around dated rating actions, will test the market-signal question, give the sentiment question more events, and test whether the regional gap survives institutional controls.
 
 %======================================================================
 \begin{thebibliography}{29}
