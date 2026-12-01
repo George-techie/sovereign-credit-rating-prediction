@@ -1,0 +1,11 @@
+source,outcome,feature,rows,countries,events,coef_per_sd,odds_ratio_per_sd,p_value_clustered
+news,downgrade,news_tone_change,627,71,67,-0.114,0.893,0.479
+news,downgrade,news_tone_dev,558,71,56,-0.145,0.865,0.4293
+news,downgrade,news_negative_change,627,71,67,0.06,1.062,0.6968
+news,upgrade,news_tone_change,627,71,53,-0.274,0.761,0.0857
+news,upgrade,news_tone_dev,558,71,47,-0.113,0.893,0.5516
+news,upgrade,news_negative_change,627,71,53,0.283,1.328,0.0608
+speech,downgrade,speech_tone_change,251,24,15,0.397,1.488,0.3765
+speech,downgrade,speech_tone_dev,240,24,13,0.021,1.022,0.9496
+speech,upgrade,speech_tone_change,251,24,15,0.08,1.083,0.7959
+speech,upgrade,speech_tone_dev,240,24,14,0.461,1.585,0.1298

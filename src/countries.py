@@ -58,3 +58,45 @@ COUNTRIES = {
 ISO3 = {country: code for country, (code, _) in COUNTRIES.items()}
 COUNTRY_BY_ISO3 = {code: country for country, code in ISO3.items()}
 REGION = {country: region for country, (_, region) in COUNTRIES.items()}
+
+# ISO 3166 two-letter codes, used by the BIS central bankers' speeches.
+ISO2 = {
+    "Algeria": "DZ", "Angola": "AO", "Benin": "BJ", "Botswana": "BW", "Burkina Faso": "BF",
+    "Cameroon": "CM", "Cape Verde": "CV", "Democratic Republic of Congo": "CD", "Egypt": "EG",
+    "Ethiopia": "ET", "Ghana": "GH", "Ivory Coast": "CI", "Kenya": "KE", "Libya": "LY",
+    "Mali": "ML", "Mauritius": "MU", "Morocco": "MA", "Mozambique": "MZ", "Namibia": "NA",
+    "Nigeria": "NG", "Rwanda": "RW", "Senegal": "SN", "South Africa": "ZA", "Sudan": "SD",
+    "Tanzania": "TZ", "Tunisia": "TN", "Uganda": "UG", "Zambia": "ZM", "Zimbabwe": "ZW",
+    "Argentina": "AR", "Bolivia": "BO", "Brazil": "BR", "Chile": "CL", "Colombia": "CO",
+    "Costa Rica": "CR", "Ecuador": "EC", "Mexico": "MX", "Panama": "PA", "Paraguay": "PY",
+    "Peru": "PE", "Uruguay": "UY", "Venezuela": "VE",
+    "Australia": "AU", "Bangladesh": "BD", "China": "CN", "India": "IN", "Indonesia": "ID",
+    "Japan": "JP", "Malaysia": "MY", "Mongolia": "MN", "New Zealand": "NZ", "Pakistan": "PK",
+    "Philippines": "PH", "South Korea": "KR", "Sri Lanka": "LK", "Thailand": "TH", "Vietnam": "VN",
+    "Azerbaijan": "AZ", "Bulgaria": "BG", "Czech Republic": "CZ", "France": "FR", "Georgia": "GE",
+    "Germany": "DE", "Hungary": "HU", "Italy": "IT", "Kazakhstan": "KZ", "Poland": "PL",
+    "Romania": "RO", "Serbia": "RS", "Turkey": "TR", "Ukraine": "UA", "United Kingdom": "GB",
+    "Bahrain": "BH", "Israel": "IL", "Jordan": "JO", "Lebanon": "LB", "Saudi Arabia": "SA",
+    "United Arab Emirates": "AE", "Canada": "CA", "United States": "US",
+}
+
+# FIPS 10-4 codes, which GDELT uses for where an event took place.
+FIPS = {
+    "Algeria": "AG", "Angola": "AO", "Benin": "BN", "Botswana": "BC", "Burkina Faso": "UV",
+    "Cameroon": "CM", "Cape Verde": "CV", "Democratic Republic of Congo": "CG", "Egypt": "EG",
+    "Ethiopia": "ET", "Ghana": "GH", "Ivory Coast": "IV", "Kenya": "KE", "Libya": "LY",
+    "Mali": "ML", "Mauritius": "MP", "Morocco": "MO", "Mozambique": "MZ", "Namibia": "WA",
+    "Nigeria": "NI", "Rwanda": "RW", "Senegal": "SG", "South Africa": "SF", "Sudan": "SU",
+    "Tanzania": "TZ", "Tunisia": "TS", "Uganda": "UG", "Zambia": "ZA", "Zimbabwe": "ZI",
+    "Argentina": "AR", "Bolivia": "BL", "Brazil": "BR", "Chile": "CI", "Colombia": "CO",
+    "Costa Rica": "CS", "Ecuador": "EC", "Mexico": "MX", "Panama": "PM", "Paraguay": "PA",
+    "Peru": "PE", "Uruguay": "UY", "Venezuela": "VE",
+    "Australia": "AS", "Bangladesh": "BG", "China": "CH", "India": "IN", "Indonesia": "ID",
+    "Japan": "JA", "Malaysia": "MY", "Mongolia": "MG", "New Zealand": "NZ", "Pakistan": "PK",
+    "Philippines": "RP", "South Korea": "KS", "Sri Lanka": "CE", "Thailand": "TH", "Vietnam": "VM",
+    "Azerbaijan": "AJ", "Bulgaria": "BU", "Czech Republic": "EZ", "France": "FR", "Georgia": "GG",
+    "Germany": "GM", "Hungary": "HU", "Italy": "IT", "Kazakhstan": "KZ", "Poland": "PL",
+    "Romania": "RO", "Serbia": "RI", "Turkey": "TU", "Ukraine": "UP", "United Kingdom": "UK",
+    "Bahrain": "BA", "Israel": "IS", "Jordan": "JO", "Lebanon": "LE", "Saudi Arabia": "SA",
+    "United Arab Emirates": "AE", "Canada": "CA", "United States": "US",
+}

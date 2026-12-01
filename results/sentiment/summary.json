@@ -1,0 +1,43 @@
+{
+  "controls": [
+    "notch",
+    "outlook_score",
+    "last_move",
+    "gdp_growth",
+    "inflation_slog",
+    "debt_to_gdp",
+    "debt_change_1y",
+    "fiscal_balance",
+    "current_account_pct_gdp"
+  ],
+  "speech_countries": [
+    "Australia",
+    "Bulgaria",
+    "Canada",
+    "Chile",
+    "France",
+    "Germany",
+    "India",
+    "Italy",
+    "Japan",
+    "Kenya",
+    "Malaysia",
+    "Mauritius",
+    "Mexico",
+    "New Zealand",
+    "Pakistan",
+    "Philippines",
+    "Romania",
+    "Serbia",
+    "South Africa",
+    "South Korea",
+    "Thailand",
+    "Uganda",
+    "United Kingdom",
+    "United States"
+  ],
+  "test_target_years": [
+    2020,
+    2025
+  ]
+}

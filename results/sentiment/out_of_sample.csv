@@ -1,0 +1,5 @@
+source,outcome,test_rows,test_countries,test_events,auc_base,logloss_base,auc_sentiment,logloss_sentiment,auc_gain,auc_gain_90pct
+news,downgrade,420,71,46,0.79,0.3575,0.7909,0.3629,0.0009,"[-0.0123, 0.0155]"
+news,upgrade,420,71,31,0.7867,0.2483,0.7793,0.2655,-0.0074,"[-0.0263, 0.015]"
+speech,downgrade,113,24,6,0.8505,0.2916,0.8442,0.3302,-0.0063,"[-0.0194, 0.006]"
+speech,upgrade,113,24,6,0.8801,0.2189,0.8707,0.2278,-0.0094,"[-0.0501, 0.0155]"

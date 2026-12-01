@@ -13,3 +13,4 @@ data/raw/credit_ratings/countryeconomy_html/
 data/raw/macro/WEO*.xls*
 data/raw/macro/WEO*.csv
 data/raw/macro/wb_debt.json
+data/external/
