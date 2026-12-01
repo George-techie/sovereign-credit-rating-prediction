@@ -1,0 +1,17 @@
+outcome,controls,features,test_rows,test_countries,positive_rows,auc_base,logloss_base,auc_tone,logloss_tone,auc_gain,auc_gain_low_90,auc_gain_high_90
+negative_action_6m,full,news_tone_shift+news_negative_shift,5052,71,564,0.5729,0.377,0.5753,0.3747,0.0024,-0.0076,0.0108
+negative_action_6m,full,speech_tone_shift,913,27,62,0.3323,0.9869,0.3225,0.9893,-0.0098,-0.0247,0.0025
+negative_action_6m,fundamentals only,news_tone_shift+news_negative_shift,5052,71,564,0.5056,0.3897,0.5158,0.3867,0.0102,-0.0029,0.023
+negative_action_6m,fundamentals only,speech_tone_shift,913,27,62,0.3663,0.775,0.3645,0.7844,-0.0018,-0.0126,0.0081
+positive_action_6m,full,news_tone_shift+news_negative_shift,5052,71,473,0.5637,0.315,0.56,0.3159,-0.0037,-0.008,0.0006
+positive_action_6m,full,speech_tone_shift,913,27,81,0.6555,0.3174,0.6751,0.3142,0.0196,0.0047,0.0366
+positive_action_6m,fundamentals only,news_tone_shift+news_negative_shift,5052,71,473,0.4816,0.3194,0.4735,0.3201,-0.0081,-0.0134,-0.0026
+positive_action_6m,fundamentals only,speech_tone_shift,913,27,81,0.4746,0.3245,0.5162,0.3201,0.0416,0.0141,0.0756
+downgrade_6m,full,news_tone_shift+news_negative_shift,5052,71,295,0.8438,0.1833,0.8418,0.1829,-0.002,-0.0082,0.0027
+downgrade_6m,full,speech_tone_shift,913,27,17,0.8245,0.1889,0.8584,0.1476,0.0339,0.0136,0.0832
+downgrade_6m,fundamentals only,news_tone_shift+news_negative_shift,5052,71,295,0.5727,0.2492,0.5791,0.2487,0.0064,-0.0074,0.0191
+downgrade_6m,fundamentals only,speech_tone_shift,913,27,17,0.6533,0.7059,0.6895,0.6733,0.0362,0.0204,0.0655
+negative_outlook_6m,full,news_tone_shift+news_negative_shift,5052,71,278,0.5629,0.2274,0.5766,0.2257,0.0137,-0.0051,0.0321
+negative_outlook_6m,full,speech_tone_shift,913,27,46,0.4856,0.8491,0.4907,0.8545,0.0051,-0.0199,0.0327
+negative_outlook_6m,fundamentals only,news_tone_shift+news_negative_shift,5052,71,278,0.4465,0.2257,0.4615,0.2242,0.015,-0.0119,0.0395
+negative_outlook_6m,fundamentals only,speech_tone_shift,913,27,46,0.3861,0.5065,0.4019,0.5266,0.0158,-0.025,0.0512

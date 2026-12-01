@@ -128,6 +128,16 @@ What these results say:
 
 No sentiment feature is significant at 5% in the association test, and out of sample every interval includes zero while log loss gets slightly worse. Neither source adds predictive power beyond fundamentals and the current rating.
 
+## Monthly tone around dated rating actions
+
+`python scripts/run_sentiment_events.py` writes `results/sentiment_events/`; `python scripts/plot_sentiment_events.py` draws `event_time.png`.
+
+Every dated S&P action counts, and outlook changes are events too: over 8,364 country-months (71 countries, 2016–2025) there are 187 negative actions (102 downgrades, 85 negative outlook changes) and 144 positive ones. Tone enters as a within-country shift: the last 3 months minus the 12 months before them, from months up to *m* only. Outcomes are an action in the next 3 or 6 months.
+
+- **News tone moves with actions, not ahead of them.** It falls sharply in the month of a downgrade or negative outlook (−0.49 against quiet months, 90% interval −0.72 to −0.28), with at most a one-month lead (−0.17, interval −0.31 to −0.04).
+- **No predictive gain.** Both primary tests (news tone shift, negative and positive actions within 6 months) are null (odds ratios 0.91, p = 0.16; 1.03, p = 0.67). Out of sample, news gains lie within ±0.015 AUC with intervals including zero, also without the rating and outlook as controls.
+- **One hypothesis.** Central-bank speech tone is 0.03–0.04 above baseline before upgrades and positive outlooks (27 actions, 15 countries) and adds 0.02 AUC out of sample for positive actions. With few countries and 52 comparisons, this is a hypothesis for Phase 2, not a finding.
+
 ## Reproducing the results
 
 The stored results were produced with the pinned versions in `requirements.txt` (Python 3.11) and are reproduced exactly by them. Newer versions (for example XGBoost 3.x, PyTorch 2.14) shift some decimals but none of the findings.

@@ -1,0 +1,27 @@
+{
+  "months": [
+    "2016-01",
+    "2025-12"
+  ],
+  "country_months": 8364,
+  "countries": 71,
+  "event_months": {
+    "downgrade": 102,
+    "upgrade": 64,
+    "negative_outlook": 85,
+    "positive_outlook": 80,
+    "negative_action": 187,
+    "positive_action": 144
+  },
+  "news_rows": 8364,
+  "speech_rows": 1790,
+  "speech_countries": 32,
+  "primary_tests": [
+    "negative_action_6m ~ news_tone_shift",
+    "positive_action_6m ~ news_tone_shift"
+  ],
+  "tests_run": {
+    "association": 36,
+    "out_of_sample": 16
+  }
+}

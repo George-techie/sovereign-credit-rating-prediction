@@ -9,6 +9,7 @@
 \usepackage{tabularx}
 \usepackage{array}
 \usepackage{float}
+\usepackage{graphicx}
 \usepackage[font=small,labelfont=bf]{caption}
 \usepackage{microtype}
 \usepackage{xcolor}
@@ -35,13 +36,13 @@ Carnegie Mellon University\\
 \maketitle
 
 \begin{abstract}
-Sovereign credit ratings shape borrowing costs and access to capital, yet they are revised only periodically while markets and financial news move continuously. This project asks whether financial sentiment extracted from text, combined with market and macroeconomic indicators, can give timely information about future sovereign rating changes, with a focus on African and emerging economies. We report Phase 1 of the work, on a yearly panel of 80 countries (29 African) built entirely from documented sources: World Bank indicators, IMF debt and fiscal data from the October 2026 World Economic Outlook, S\&P rating histories for 71 countries, news tone extracted from the GDELT event files, and FinBERT scores of 7,614 dated central-bank speeches from the BIS collection. Every feature uses only information available by the end of the year it describes. Over the test years 2020--2025, only 12 of 420 country-years change broad rating class, and no model beats rating persistence on the class (97.1\% accuracy). On the direction of the next notch move, the strongest predictor is the agencies' own outlook: a rule that moves the rating in the direction of a non-stable outlook recalls 59\% of downgrades at 40\% precision, while the best model, XGBoost with fundamentals and the current rating and outlook, recalls 30\% at 31\% precision. Neither news tone nor central-bank speech tone improves the prediction of next year's downgrades or upgrades beyond fundamentals and the current rating: out of sample, the change in AUC lies between $-0.009$ and $+0.001$, and every 90\% interval includes zero. Ratings of African sovereigns sit about one notch below what fundamentals alone imply ($-1.02$ notches, clustered s.e.\ 0.40), a gap that also reflects governance and payment history, which the model leaves out, and is not by itself evidence of agency bias. An earlier monthly design for 17 countries is reported only to explain why it was replaced: its labels were constant over time and several of its inputs were generated or typed in rather than observed. The binding constraint is the small number of rating events: with 46 downgrades in the test years, country-bootstrap intervals on recall span 20 to 25 percentage points. Phase 2 adds Moody's and Fitch histories, outlook changes as targets, governance indicators, market spreads, and sentiment measured monthly around dated rating actions.
+Sovereign credit ratings shape borrowing costs and access to capital, yet they are revised only periodically while markets and financial news move continuously. This project asks whether financial sentiment extracted from text, combined with market and macroeconomic indicators, can give timely information about future sovereign rating changes, with a focus on African and emerging economies. We report Phase 1 of the work, on a yearly panel of 80 countries (29 African) built entirely from documented sources: World Bank indicators, IMF debt and fiscal data from the October 2026 World Economic Outlook, S\&P rating histories for 71 countries, news tone extracted from the GDELT event files, and FinBERT scores of 7,614 dated central-bank speeches from the BIS collection. Every feature uses only information available by the end of the year it describes. Over the test years 2020--2025, only 12 of 420 country-years change broad rating class, and no model beats rating persistence on the class (97.1\% accuracy). On the direction of the next notch move, the strongest predictor is the agencies' own outlook: a rule that moves the rating in the direction of a non-stable outlook recalls 59\% of downgrades at 40\% precision, while the best model, XGBoost with fundamentals and the current rating and outlook, recalls 30\% at 31\% precision. Neither news tone nor central-bank speech tone improves the prediction of next year's downgrades or upgrades beyond fundamentals and the current rating: out of sample, the change in AUC lies between $-0.009$ and $+0.001$, and every 90\% interval includes zero. A monthly analysis of 331 dated S\&P rating and outlook actions confirms this for news: news tone falls sharply in the month of a negative action but leads it by at most a month, and adds no predictive power three or six months ahead, with or without the rating information. The one positive sign is that central-bank speech tone rises in the months before upgrades and positive outlooks, which we treat as a hypothesis for Phase 2 because it rests on 15 countries. Ratings of African sovereigns sit about one notch below what fundamentals alone imply ($-1.02$ notches, clustered s.e.\ 0.40), a gap that also reflects governance and payment history, which the model leaves out, and is not by itself evidence of agency bias. An earlier monthly design for 17 countries is reported only to explain why it was replaced: its labels were constant over time and several of its inputs were generated or typed in rather than observed. The binding constraint is the small number of rating events: with 46 downgrades in the test years, country-bootstrap intervals on recall span 20 to 25 percentage points. Phase 2 adds Moody's and Fitch histories, outlook changes as targets, governance indicators, market spreads, and sentiment measured monthly around dated rating actions.
 \end{abstract}
 
 \noindent\textbf{Keywords:} sovereign credit ratings; financial sentiment; FinBERT; GDELT; central-bank communication; emerging markets; Africa; rating persistence.
 
 \medskip
-\noindent\textbf{Project status.} This report covers Phase 1: the 80-country yearly panel, the rating-class and rating-direction experiments, the regional analysis and a first sentiment test, all reproducible from public scripts and covered by 94 unit tests. Phase 2 extends the sentiment analysis to higher frequency and more frequent rating events, and adds market data, which the market-signal question (RQ2) needs. Code and data: \url{https://github.com/George-techie/sovereign-credit-rating-prediction}.
+\noindent\textbf{Project status.} This report covers Phase 1: the 80-country yearly panel, the rating-class and rating-direction experiments, the regional analysis and a first sentiment test, all reproducible from public scripts and covered by 97 unit tests. Phase 2 extends the sentiment analysis to higher frequency and more frequent rating events, and adds market data, which the market-signal question (RQ2) needs. Code and data: \url{https://github.com/George-techie/sovereign-credit-rating-prediction}.
 
 %======================================================================
 \section{Introduction}
@@ -76,7 +77,8 @@ This paper reports Phase 1 of the project. Its contributions are:
 \begin{itemize}
 \item A yearly panel of 80 countries, 2000--2025, that joins World Bank indicators, IMF debt and fiscal-balance data and S\&P long-term foreign-currency ratings and outlooks, with every feature built only from information up to the year it describes, and every source collected by a public script.
 \item Two text signals measured at the country-year level from dated sources: news tone summarised from the GDELT event files, and FinBERT tone of central bankers' speeches from the BIS collection.
-\item An evaluation of ordered logit, XGBoost and LSTM models against rating persistence on next-year rating class and on the direction of the next notch move, and a test of whether the text signals add predictive power beyond fundamentals and the current rating.
+\item An evaluation of ordered logit, XGBoost and LSTM models against rating persistence and the agencies' outlooks on next-year rating class and on the direction of the next notch move.
+\item Tests of whether the text signals add predictive power beyond fundamentals and the current rating, yearly and monthly around dated rating and outlook actions.
 \item An estimate of the gap between actual ratings and what fundamentals imply, by region, with country-clustered uncertainty.
 \item An account of why an earlier monthly design could not measure rating-change forecasting, and a specification of the data and tests for Phase 2.
 \end{itemize}
@@ -308,6 +310,11 @@ News tone starts in 2015, so Experiment~A's 2012--2017 training window would con
 \item \textbf{Out of sample.} For each target year from 2020 to 2025, an L2-regularised logistic regression is trained on all earlier target years and predicts that year, with and without the sentiment features, on the same rows. Pooled AUC and log loss are compared, with a 90\% interval for the AUC gain from resampling whole countries 2,000 times.
 \end{itemize}
 
+\subsection{Monthly tone around dated actions}
+The yearly test has few events. The monthly analysis uses every dated S\&P action instead. Each country-month $m$ from January 2016 to December 2025 has the rating and outlook at the end of $m$; an action in month $m$ is a downgrade or upgrade (the notch changes) or an outlook change with the rating unchanged. Over 8,364 country-months for 71 countries there are 102 downgrades, 64 upgrades, 85 negative and 80 positive outlook changes, so 187 negative and 144 positive actions, about four times the yearly test's events. Tone enters as a shift within the country: the mean over months $m-2$ to $m$ minus the mean over the twelve months before them, using only months up to $m$. News tone needs at least two and six observed months in the two windows; speech tone is weighted by speeches and needs at least two and four speeches, which leaves 1,790 country-months for 32 countries. The controls are the notch, the outlook, the notch move over the previous twelve months and the fundamentals of the last complete year.
+
+Three questions are asked. \emph{Event time}: for each action, the tone in months $-12$ to $+3$ minus the country's mean over months $-24$ to $-13$, against the same quantity in quiet country-months with no action within twelve months either side, with 90\% intervals from resampling the countries of the events. \emph{Prediction}: logits of an action in the next three or six months on the controls plus one tone shift, with country-clustered standard errors, and an out-of-sample test for 2020--2025 that trains each year only on months whose six-month outcome window closed before it. The two primary tests, news tone shift for negative and for positive actions within six months, were fixed in the code before the analysis was run; the other 34 association tests and 16 out-of-sample comparisons are exploratory. \emph{Without the rating}: the out-of-sample test is repeated with fundamentals only as controls, to see whether tone stands in for the rating and outlook.
+
 \subsection{Evaluation}
 For $N$ observations with predicted classes $\hat y_n$ and observed classes $y_n$,
 \begin{equation}
@@ -414,6 +421,41 @@ Speech & Upgrade & 113 & 6 & 0.880 & 0.871 & $-0.009$ [$-0.050$, $0.016$] & 0.21
 
 Neither text source improves the prediction of rating moves beyond fundamentals and the current rating. No sentiment feature is significant at the 5\% level (Table~\ref{tab:assoc}). Worse news precedes downgrades in direction, but weakly ($p$ between 0.43 and 0.48). For upgrades, news tone points the wrong way (tone falls before upgrades, $p$ between 0.06 and 0.09), which is more likely noise than signal. Out of sample, adding sentiment changes the AUC by $-0.009$ to $+0.001$, every interval includes zero, and log loss gets slightly worse in all four cases (Table~\ref{tab:oos}).
 
+\subsection{Monthly tone around dated actions}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/event_time.png}
+\caption{Tone around dated S\&P actions, 2017--2025, relative to quiet country-months with no action within twelve months. Bands are 90\% intervals from resampling the countries of the events.}
+\label{fig:eventtime}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\caption{Out-of-sample gain in AUC from adding tone, actions within six months, test years 2020--2025. ``Full'' controls are the rating, outlook, recent move and fundamentals; ``fundamentals only'' leaves out the rating information. Positive months are test country-months followed by an action within six months. Intervals from 1,000 country resamples.}
+\label{tab:monthly}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llcccc}
+\toprule
+Outcome & Tone & Positive months & AUC, full controls & Gain, full controls & Gain, fundamentals only\\
+\midrule
+Negative action & News & 564 & 0.573 & $+0.002$ [$-0.008$, $0.011$] & $+0.010$ [$-0.003$, $0.023$]\\
+Positive action & News & 473 & 0.564 & $-0.004$ [$-0.008$, $0.001$] & $-0.008$ [$-0.013$, $-0.003$]\\
+Downgrade & News & 295 & 0.844 & $-0.002$ [$-0.008$, $0.003$] & $+0.006$ [$-0.007$, $0.019$]\\
+Negative outlook & News & 278 & 0.563 & $+0.014$ [$-0.005$, $0.032$] & $+0.015$ [$-0.012$, $0.040$]\\
+\midrule
+Negative action & Speech & 62 & 0.332 & $-0.010$ [$-0.025$, $0.003$] & $-0.002$ [$-0.013$, $0.008$]\\
+Positive action & Speech & 81 & 0.656 & $+0.020$ [$0.005$, $0.037$] & $+0.042$ [$0.014$, $0.076$]\\
+Downgrade & Speech & 17 & 0.825 & $+0.034$ [$0.014$, $0.083$] & $+0.036$ [$0.020$, $0.066$]\\
+Negative outlook & Speech & 46 & 0.486 & $+0.005$ [$-0.020$, $0.033$] & $+0.016$ [$-0.025$, $0.051$]\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+With about four times the events, news tone still does not anticipate rating actions. In event time (Figure~\ref{fig:eventtime}), news tone falls sharply in the month of a downgrade or negative outlook ($-0.49$ points against quiet months, 90\% interval $-0.72$ to $-0.28$) and is still below it three months later ($-0.17$, interval $-0.31$ to $-0.03$). In the month before, it is $0.17$ points lower (interval $-0.31$ to $-0.04$); further back the differences are smaller and their intervals include zero. News tone shows no clear pattern before upgrades and positive outlooks. The news moves with rating actions, with at most a one-month lead, which may reflect the crisis news that triggers an action rather than information the agencies have not yet used. The prediction tests agree: neither primary test is significant (odds ratio per standard deviation 0.91, $p=0.16$, for negative actions; 1.03, $p=0.67$, for positive actions), and out of sample the news gains lie within $\pm0.015$ with intervals that include zero, with or without the rating information (Table~\ref{tab:monthly}). Tone is therefore not a substitute for the outlook either. Among the exploratory tests, a rise in the share of negative news precedes negative outlook changes within three months (odds ratio 1.29, $p=0.03$), but with 36 association tests about two such results are expected by chance.
+
+Central-bank speech tone gives the only positive signs. It sits 0.03 to 0.04 above the quiet-month baseline in the six months before upgrades and positive outlooks, with intervals that exclude zero in four of the six months (27 actions, 15 countries), and out of sample it adds 0.020 to the AUC for positive actions (interval 0.005 to 0.037) and 0.042 without the rating information. These results are not yet evidence. They rest on 15 to 27 countries and few events (the downgrade test has 17 positive months, about three downgrades), the base model is unstable in this subsample (its AUC for negative actions is 0.33, below chance), and with 52 comparisons some intervals that exclude zero are expected by chance. We therefore treat a rise in central-bank tone before positive actions as a hypothesis for Phase 2, to be tested on new speeches and countries.
+
 \subsection{Regional gap}
 
 \begin{table}[t]
@@ -445,7 +487,7 @@ Rerun against persistence, the constant labels make persistence trivially perfec
 \section{Discussion and Limitations}
 %======================================================================
 
-The results answer RQ4 and, provisionally, RQ1 and RQ3. Rating persistence is a very strong benchmark: on broad classes no model beats it. On the direction of the next notch move, no model beats a rule that follows the agencies' own outlooks: the outlook rule catches about twice as many downgrades as the best model, at higher precision. The forward-looking information in this panel sits mainly in the outlooks, and the economic data add little to it with the number of events available. This is a useful negative result for early-warning work: a model of sovereign rating changes should be judged against the outlook, not only against persistence. Within this design, neither news tone nor central-bank speech tone adds predictive power beyond fundamentals and the current rating, so the hybrid model of RQ3 does not yet improve on a fundamentals-and-outlook model. RQ2 cannot be tested yet, because bond spreads and CDS, the strongest known early signals of rating moves, are not available for most of the panel.
+The results answer RQ4 and, provisionally, RQ1 and RQ3. Rating persistence is a very strong benchmark: on broad classes no model beats it. On the direction of the next notch move, no model beats a rule that follows the agencies' own outlooks: the outlook rule catches about twice as many downgrades as the best model, at higher precision. The forward-looking information in this panel sits mainly in the outlooks, and the economic data add little to it with the number of events available. This is a useful negative result for early-warning work: a model of sovereign rating changes should be judged against the outlook, not only against persistence. Within this design, neither news tone nor central-bank speech tone adds predictive power beyond fundamentals and the current rating, yearly or monthly, so the hybrid model of RQ3 does not yet improve on a fundamentals-and-outlook model. News tone moves with rating actions rather than ahead of them. The only lead found, central-bank tone before positive actions, is a hypothesis rather than a result. RQ2 cannot be tested yet, because bond spreads and CDS, the strongest known early signals of rating moves, are not available for most of the panel.
 
 The binding constraint is the number of rating events, not the number of features. The test years hold 46 downgrades, 31 upgrades and 12 class changes, and the speech subset only six of each, so the direction results carry intervals of 20 to 25 percentage points and the sentiment results cannot rule out small effects. The text signals have their own limits: speeches cover 24 countries well and 33 not at all, mostly lower-income and African; news tone starts in 2015; and FinBERT is used without adaptation to local financial language, which matters in African markets~\citep{terblanche2021}. A yearly horizon also hides when within the year a rating moved, so lead time cannot be measured.
 
@@ -471,7 +513,7 @@ Too few rating events & Parse the Moody's (59 countries) and Fitch (71 countries
 Yearly horizon & Use announcement dates in the rating histories to build forecast origins within the year, with targets at horizons $h\in\{3,6,12\}$ months, so that lead time can be measured.\\
 No market signals & Add government bond yields and spreads from the IMF's financial statistics and OECD rates, so that RQ2 can be tested.\\
 No governance data & Add the World Bank Worldwide Governance Indicators for all 80 countries, and test whether the African gap survives them.\\
-Sentiment at yearly frequency & Measure news and speech tone monthly in the months before each dated S\&P action and outlook change, against matched months without one; test tone as a predictor of outlook changes, which are more frequent than rating changes; add IMF Article IV press releases, which are dated and cover almost every panel country.\\
+Testing the speech-tone lead & Test whether central-bank tone rises before positive actions on speeches and countries not used in Phase 1, with the test fixed in advance; add IMF Article IV press releases, which are dated and cover almost every panel country, and Moody's and Fitch actions for more events.\\
 Thin text coverage & Complete the central-bank statement collection (including OCR of scanned statements) for countries without BIS speeches; test FinBERT fine-tuned on locally relevant financial text~\citep{terblanche2021}.\\
 Revised data & Use real-time vintages of macroeconomic and fiscal data, and correct known source errors.\\
 Beating the outlook & Model rating moves conditional on the outlook (for example, which negative outlooks end in a downgrade, and when), and report lead time, precision--recall AUC, Brier score and calibration of event probabilities, with country-clustered uncertainty.\\
@@ -490,7 +532,7 @@ predicted from features $\mathbf{x}_{i,\le t}$ built only from information publi
 \section{Conclusion}
 %======================================================================
 
-This project asks whether financial language and market dynamics can add timely information to sovereign risk assessments for African and emerging economies. At this stage, it contributes an 80-country yearly panel built from documented, dated sources, two text signals measured from news and central-bank speeches, and an evaluation of three model families against rating persistence. Persistence is not beaten on the rating class; on the direction of the next move, a rule that follows the agencies' outlooks catches 59\% of downgrades a year ahead, about twice as many as the best model; news and speech tone add no predictive power beyond fundamentals and the current rating; and African sovereigns sit about one notch below what their fundamentals imply. The limit on all of these results is the small number of rating events. Phase 2, which adds two more agencies, outlook changes, market spreads, governance indicators and sentiment measured around dated rating actions, will test the market-signal question, give the sentiment question more events, and test whether the regional gap survives institutional controls.
+This project asks whether financial language and market dynamics can add timely information to sovereign risk assessments for African and emerging economies. At this stage, it contributes an 80-country yearly panel built from documented, dated sources, two text signals measured from news and central-bank speeches, and an evaluation of three model families against rating persistence. Persistence is not beaten on the rating class; on the direction of the next move, a rule that follows the agencies' outlooks catches 59\% of downgrades a year ahead, about twice as many as the best model; news and speech tone add no predictive power beyond fundamentals and the current rating, yearly or monthly around 331 dated actions, and news tone moves with rating actions rather than ahead of them; and African sovereigns sit about one notch below what their fundamentals imply. The limit on all of these results is the small number of rating events. Phase 2, which adds two more agencies, outlook changes, market spreads, governance indicators and sentiment measured around dated rating actions, will test the market-signal question, give the sentiment question more events, and test whether the regional gap survives institutional controls.
 
 %======================================================================
 \begin{thebibliography}{29}
@@ -576,7 +618,7 @@ Xu, Y. and Keselj, V. (2019). Stock prediction using deep learning and sentiment
 \section{Code and Reproducibility}
 %======================================================================
 
-The implementation is public at\\ \url{https://github.com/George-techie/sovereign-credit-rating-prediction}. Every data source is collected by a script, the experiments are run by one script each, and the results in this paper are the files those scripts write. The pinned environment (Python 3.11; \texttt{requirements.txt}) reproduces them exactly. The repository has 94 unit tests, including tests that changing a future value does not change any feature (Table~\ref{tab:repo}).
+The implementation is public at\\ \url{https://github.com/George-techie/sovereign-credit-rating-prediction}. Every data source is collected by a script, the experiments are run by one script each, and the results in this paper are the files those scripts write. The pinned environment (Python 3.11; \texttt{requirements.txt}) reproduces them exactly. The repository has 97 unit tests, including tests that changing a future value does not change any feature (Table~\ref{tab:repo}).
 
 \begin{table}[H]
 \centering\footnotesize
@@ -590,6 +632,7 @@ Fundamentals and ratings & \texttt{scripts/collect\_worldbank.py}; \texttt{scrip
 Text signals & \texttt{scripts/collect\_gdelt\_tone.py}; \texttt{scripts/prepare\_bis\_speeches.py}; \texttt{src/speeches.py}; \texttt{scripts/score\_finbert.py}; \texttt{notebooks/05\_finbert\_colab.ipynb}; \texttt{data/raw/gdelt/}; \texttt{data/raw/central\_bank\_texts/} & GDELT news tone, cleaned BIS speeches, FinBERT scores\\
 Panel and Experiment A & \texttt{src/annual\_panel.py}; \texttt{src/annual\_experiment.py}; \texttt{scripts/run\_annual\_experiment.py}; \texttt{results/annual/} & Tables~\ref{tab:sample}, \ref{tab:annual}, \ref{tab:direction} and \ref{tab:resid}\\
 Sentiment test & \texttt{src/sentiment.py}; \texttt{scripts/run\_sentiment\_test.py}; \texttt{results/sentiment/} & Tables~\ref{tab:assoc} and \ref{tab:oos}\\
+Monthly tone & \texttt{src/sentiment\_events.py}; \texttt{scripts/run\_sentiment\_events.py}; \texttt{scripts/plot\_sentiment\_events.py}; \texttt{results/sentiment\_events/} & Figure~\ref{fig:eventtime}, Table~\ref{tab:monthly}\\
 Earlier monthly design & \texttt{notebooks/01}--\texttt{04}; \texttt{src/monthly\_experiment.py}; \texttt{scripts/run\_monthly\_experiment.py}; \texttt{results/monthly/} & Re-examination against persistence\\
 Reproducibility & \texttt{requirements.txt}; \texttt{Dockerfile}; \texttt{tests/} & Pinned environment and unit tests\\
 \bottomrule
