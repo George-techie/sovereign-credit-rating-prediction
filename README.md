@@ -3,10 +3,15 @@
 This repository implements a machine learning pipeline for predicting sovereign credit rating categories (Default, Junk, Investment Grade) using a combination of macroeconomic indicators and sentiment features.
 The project includes data processing, feature engineering, model training, and evaluation components, structured as a modular Python codebase.
 
-It runs two experiments:
+It runs two experiments and a sentiment test:
 
-- **Experiment A (80 countries, yearly, 2011–2025):** next year's S&P rating from macroeconomic and fiscal fundamentals.
-- **Experiment B (17 countries, monthly, 2018–2024):** the original sentiment-based model, re-examined.
+- **Experiment A (80 countries, yearly, 2011–2025):** next year's S&P rating from macroeconomic and fiscal fundamentals. This is the main study.
+- **Sentiment test (80-country panel):** whether GDELT news tone and FinBERT tone of central-bank speeches add predictive power for next year's rating moves.
+- **Experiment B (17 countries, monthly, 2018–2024):** the original sentiment-based model, re-examined. Kept only to show why it was replaced (see the warning below).
+
+The working paper is in [`paper/main.tex`](paper/main.tex).
+
+> **About the original monthly data (Experiment B, `notebooks/01`–`04`).** Several of its inputs are not observed data: the market-tone series (`S_MKT`) was generated from typed-in yearly values plus random monthly noise; 68 of the 82 central-bank texts are typed summaries, so `S_CB` is one constant per country; nine countries carry one typed-in bond yield per year and ten use annual World Bank exchange rates; and the labels are a constant 2024 class. No result in the paper rests on these inputs. Experiment A and the sentiment test use only the sourced data listed below.
 
 ## Project Structure
 
@@ -25,7 +30,9 @@ It runs two experiments:
 | World Bank WDI (growth, inflation, current account, reserves, unemployment, GDP per capita, trade, FDI) | 80 countries, 2000–2025 | `data/raw/macro/worldbank_macro.csv` |
 | IMF World Economic Outlook, Oct 2026 (government debt and fiscal balance, % of GDP; IMF estimate years flagged) | 80 countries, 2000–2025; debt 97% filled, balance 99%; 2025 actual for 69 countries | `data/raw/macro/imf_weo_fiscal.csv` |
 | S&P long-term foreign-currency sovereign ratings and outlooks, via countryeconomy.com | 71 of 80 countries; complete from 2011 | `data/raw/credit_ratings/sp_rating_history.csv`, `sp_ratings_annual.csv` |
-| FX, 10-year yields, GDELT news tone, central-bank sentiment, consensus ratings | 17 countries, monthly 2018–2024 | `data/raw/...`, `data/processed/model_ready_features.csv` |
+| GDELT 1.0 event files: average news tone and share of negative-tone articles, by country of event (tone only from 18 Feb 2015) | 80 countries, 2011–2025 | `data/raw/gdelt/gdelt_tone_annual.csv`, `gdelt_tone_monthly.csv` |
+| BIS central bankers' speeches (cleaned) and their FinBERT tone | 7,614 speeches, 47 countries, 2011–2025 | `data/raw/central_bank_texts/bis_speeches_index.csv`, `cb_finbert_*.csv` |
+| Original monthly inputs (Experiment B only; see the warning above) | 17 countries, monthly 2018–2024 | `data/raw/...`, `data/processed/model_ready_features.csv` |
 
 Rating classes follow `src/features.py`: Default (SD, D), Junk (BB+ to C), Investment Grade (BBB- and above).
 
@@ -40,6 +47,9 @@ Notes on the data:
 python scripts/collect_worldbank.py                       # World Bank indicators (public API)
 python scripts/parse_weo.py data/raw/macro/<WEO file>     # IMF debt and fiscal balance
 python scripts/collect_sp_ratings.py --refresh            # S&P histories (3 s between requests)
+python scripts/collect_gdelt_tone.py                      # GDELT 1.0 news tone (downloads and summarises daily files)
+python scripts/prepare_bis_speeches.py                    # BIS central bankers' speeches
+python scripts/score_finbert.py                           # FinBERT tone (or notebooks/05_finbert_colab.ipynb on a GPU)
 ```
 
 The IMF also blocks scripted downloads. To update the IMF data, download the newest WEO dataset in a browser from the [IMF Data portal](https://data.imf.org/datasets/WEO), save it in `data/raw/macro/`, and run `parse_weo.py` on it. Both the portal's CSV and the classic tab-delimited `.xls` are read.
@@ -73,11 +83,14 @@ The October 2026 edition revised 350 country-years of debt by more than 2 points
 
 **Downgrade / no change / upgrade (notch direction, 46 downgrades and 31 upgrades in test)**
 
-| Model | Macro F1 | Downgrade recall | Upgrade recall |
-|---|---|---|---|
-| Persistence (no change) | 0.300 | 0.00 | 0.00 |
-| XGBoost, fundamentals only | 0.399 | 0.17 | 0.13 |
-| XGBoost, fundamentals + current rating | **0.466** | **0.30** | **0.23** |
+Recall and precision with 90% intervals from 2,000 country resamples (`direction_intervals.csv`); flagged = moves predicted (false alarms in brackets).
+
+| Model | Macro F1 | Downgrade recall | Downgrade precision | Downgrades flagged | Upgrade recall | Upgrade precision | Upgrades flagged |
+|---|---|---|---|---|---|---|---|
+| Persistence (no change) | 0.300 | 0.00 | – | 0 | 0.00 | – | 0 |
+| Outlook rule (move with a non-stable outlook) | **0.556** | **0.59** [0.47, 0.72] | **0.40** [0.29, 0.54] | 67 (40) | **0.29** [0.15, 0.46] | **0.38** [0.21, 0.56] | 24 (15) |
+| XGBoost, fundamentals + current rating | 0.466 | 0.30 [0.20, 0.43] | 0.31 [0.21, 0.42] | 45 (31) | 0.23 [0.09, 0.38] | 0.25 [0.13, 0.38] | 28 (21) |
+| XGBoost, fundamentals only | 0.399 | 0.17 [0.09, 0.27] | 0.18 [0.10, 0.27] | 44 (36) | 0.13 [0.00, 0.26] | 0.27 [0.00, 0.44] | 15 (11) |
 
 **Actual rating minus what fundamentals imply (notches, test years)**
 
@@ -93,9 +106,31 @@ The October 2026 edition revised 350 country-years of debt by more than 2 points
 What these results say:
 
 - **No model beats persistence on the class.** Over 2020–2025, only 12 of 420 country-years changed class. A model that copies the current class is right 97% of the time, and no model beat that.
-- **The useful signal is in the direction of the next notch move.** With the current rating and outlook included, XGBoost catches about a third of downgrades and a fifth of upgrades, where persistence catches none.
+- **On the direction of the next move, the agencies' outlook beats every model.** A rule that follows a non-stable outlook catches 59% of downgrades at 40% precision; the best model (XGBoost with fundamentals, rating and outlook) catches 30% at 31%. The two recall intervals do not overlap. Any early-warning model has to be judged against the outlook, not only persistence.
+- **The intervals are wide.** With 46 downgrades, recall is uncertain by 20–25 percentage points for every method.
 - **Africa is rated about one notch below what its fundamentals imply.** The gap is −1.0 notch, about 2.5 standard errors from zero. The Middle East is further below, but with only six countries the estimate is noisy. Asia-Pacific and North America sit above.
 - **This gap is not by itself evidence of agency bias.** The fundamentals model leaves out institutional strength, governance and debt-payment history, which agencies weigh explicitly. The residual is what those factors and any bias explain *together*.
+
+## Sentiment test: does tone add predictive power?
+
+`python scripts/run_sentiment_test.py` writes `results/sentiment/`.
+
+- **Features** (within-country changes only, from years up to *t*): GDELT tone change and deviation from the country's earlier mean, change in the share of negative-tone articles (71 countries, from 2016); FinBERT speech tone change and deviation (24 countries with at least 8 years of 3+ speeches).
+- **Controls:** notch, outlook, the rating move during year *t*, growth, inflation, debt, debt change, fiscal balance, current account.
+- **Tests:** a logit with country-clustered standard errors (association), and an expanding-window L2 logistic regression for target years 2020–2025 with and without sentiment (out of sample), with 90% intervals for the AUC gain from 2,000 country resamples.
+
+| Source | Outcome | Test events | AUC without | AUC with | AUC gain [90% interval] |
+|---|---|---|---|---|---|
+| News | Downgrade | 46 | 0.790 | 0.791 | +0.001 [−0.012, 0.016] |
+| News | Upgrade | 31 | 0.787 | 0.779 | −0.007 [−0.026, 0.015] |
+| Speech | Downgrade | 6 | 0.851 | 0.844 | −0.006 [−0.019, 0.006] |
+| Speech | Upgrade | 6 | 0.880 | 0.871 | −0.009 [−0.050, 0.016] |
+
+No sentiment feature is significant at 5% in the association test, and out of sample every interval includes zero while log loss gets slightly worse. Neither source adds predictive power beyond fundamentals and the current rating.
+
+## Reproducing the results
+
+The stored results were produced with the pinned versions in `requirements.txt` (Python 3.11) and are reproduced exactly by them. Newer versions (for example XGBoost 3.x, PyTorch 2.14) shift some decimals but none of the findings.
 
 ## Experiment B: the 17-country monthly model
 

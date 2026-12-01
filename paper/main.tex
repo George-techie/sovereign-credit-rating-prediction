@@ -35,13 +35,13 @@ Carnegie Mellon University\\
 \maketitle
 
 \begin{abstract}
-Sovereign credit ratings shape borrowing costs and access to capital, yet they are revised only periodically while markets and financial news move continuously. This project asks whether financial sentiment extracted from text, combined with bond yields, exchange rates and macroeconomic indicators, can give timely information about future sovereign rating changes, with a focus on African and emerging economies. We report the current stage of the work: a panel of 1,428 country-month observations for 17 countries (nine African) from 2018 to 2024; a FinBERT pipeline that scores central-bank text; 27 engineered predictors; and three model families, namely ordered logistic regression, XGBoost and an attention-based LSTM. On a chronological test subset, the attention LSTM classifies broad rating categories (investment grade, speculative, default) with 93.9\% accuracy and macro-F1 0.863, against 85.3\% for XGBoost and 58.6\% for ordered logit. These numbers do not yet answer the research question. The broad rating class never changes from one month to the next in the current panel, so the models reproduce persistent categories rather than forecast upgrades or downgrades. Several inputs are also not point-in-time: the central-bank sentiment score is a country-level constant, the market-tone series is hardcoded, and backward filling can pass later values to earlier dates. We document the implemented pipeline, report the preliminary results with these caveats, and set out the next phase: a verified, dated rating-event dataset with point-in-time features and evaluation against rating persistence on genuine transitions.
+Sovereign credit ratings shape borrowing costs and access to capital, yet they are revised only periodically while markets and financial news move continuously. This project asks whether financial sentiment extracted from text, combined with market and macroeconomic indicators, can give timely information about future sovereign rating changes, with a focus on African and emerging economies. We report the current stage of the work on a yearly panel of 80 countries (29 African) built entirely from documented sources: World Bank indicators, IMF debt and fiscal data from the October 2026 World Economic Outlook, S\&P rating histories for 71 countries, news tone extracted from the GDELT event files, and FinBERT scores of 7,614 dated central-bank speeches from the BIS collection. Every feature uses only information available by the end of the year it describes. Over the test years 2020--2025, only 12 of 420 country-years change broad rating class, and no model beats rating persistence on the class (97.1\% accuracy). On the direction of the next notch move, the strongest predictor is the agencies' own outlook: a rule that moves the rating in the direction of a non-stable outlook recalls 59\% of downgrades at 40\% precision, while the best model, XGBoost with fundamentals and the current rating and outlook, recalls 30\% at 31\% precision. Neither news tone nor central-bank speech tone improves the prediction of next year's downgrades or upgrades beyond fundamentals and the current rating: out of sample, the change in AUC lies between $-0.009$ and $+0.001$, and every 90\% interval includes zero. Ratings of African sovereigns sit about one notch below what fundamentals alone imply ($-1.02$ notches, clustered s.e.\ 0.40), a gap that also reflects governance and payment history, which the model leaves out, and is not by itself evidence of agency bias. An earlier monthly design for 17 countries is reported only to explain why it was replaced: its labels were constant over time and several of its inputs were generated or typed in rather than observed. The binding constraint is the small number of rating events: with 46 downgrades in the test years, country-bootstrap intervals on recall span 20 to 25 percentage points. The next phase adds Moody's and Fitch histories, governance indicators, market spreads and sub-annual horizons.
 \end{abstract}
 
-\noindent\textbf{Keywords:} sovereign credit ratings; financial sentiment; FinBERT; bond yields; exchange rates; emerging markets; Africa; LSTM.
+\noindent\textbf{Keywords:} sovereign credit ratings; financial sentiment; FinBERT; GDELT; central-bank communication; emerging markets; Africa; rating persistence.
 
 \medskip
-\noindent\textbf{Project status.} Data pipeline, sentiment scoring, feature engineering and three baseline models are implemented and evaluated on a broad-class task. The rating-event forecasting study, which is the main research question, is the next phase and has not yet been run. Code and data: \url{https://github.com/George-techie/sovereign-credit-rating-prediction}.
+\noindent\textbf{Project status.} The 80-country yearly panel, the rating-class and rating-direction experiments, the regional analysis and the sentiment test are implemented, reproducible from public scripts, and covered by 94 unit tests. The market-signal question (RQ2) awaits bond-spread data for the full panel. Code and data: \url{https://github.com/George-techie/sovereign-credit-rating-prediction}.
 
 %======================================================================
 \section{Introduction}
@@ -74,10 +74,11 @@ Can a hybrid model combining financial sentiment and market signals predict sove
 \subsection{Current stage and contributions so far}
 This paper reports work in progress. The contributions at this stage are:
 \begin{itemize}
-\item An end-to-end, open pipeline that assembles ratings, macroeconomic data, bond yields, exchange rates, market tone and central-bank text for 17 countries, scores the text with FinBERT, and builds 27 predictors.
-\item Implementations of three model families (ordered logit, XGBoost, attention LSTM) with a chronological split and shared evaluation subset.
-\item Preliminary results on a broad rating-class task, reported together with a careful account of why they do not yet measure rating-change forecasting.
-\item A concrete specification of the data and evaluation design needed for the rating-event study that forms the next phase.
+\item A yearly panel of 80 countries, 2000--2025, that joins World Bank indicators, IMF debt and fiscal-balance data and S\&P long-term foreign-currency ratings and outlooks, with every feature built only from information up to the year it describes, and every source collected by a public script.
+\item Two text signals measured at the country-year level from dated sources: news tone summarised from the GDELT event files, and FinBERT tone of central bankers' speeches from the BIS collection.
+\item An evaluation of ordered logit, XGBoost and LSTM models against rating persistence on next-year rating class and on the direction of the next notch move, and a test of whether the text signals add predictive power beyond fundamentals and the current rating.
+\item An estimate of the gap between actual ratings and what fundamentals imply, by region, with country-clustered uncertainty.
+\item An account of why an earlier monthly design could not measure rating-change forecasting, and a specification of the data needed for the next phase.
 \end{itemize}
 
 \subsection{Significance}
@@ -113,139 +114,174 @@ Prior work shows that exchange rates, bond yields and sentiment each carry infor
 %======================================================================
 
 \subsection{Design}
-The project uses a quantitative exploratory design. The current pipeline implements a classification task on historical country-month observations with three model families. The broader objective remains forecasting future upgrades and downgrades. We keep the two tasks apart throughout, because predicting an existing rating category does not show an ability to anticipate a change. All values reported here come from the original runs; no models were retrained for this paper. Figure~\ref{fig:pipeline} summarises the pipeline.
+The project uses a quantitative exploratory design. The unit of observation is a country-year $(i,t)$: fundamentals and text signals known at the end of year $t$, the S\&P rating and outlook in force on 31 December of $t$, and targets taken from the rating on 31 December of $t+1$. Two analyses use this panel. Experiment~A predicts next year's broad rating class and the direction of the next notch move, and estimates the regional gap between actual ratings and what fundamentals imply. The sentiment test asks whether news tone and central-bank speech tone add predictive power beyond fundamentals and the current rating. Because ratings rarely change, every model is compared with persistence, which carries the current rating forward. We keep the tasks apart throughout, because predicting an existing rating category does not show an ability to anticipate a change. All values reported here come from the result files in the repository (\texttt{results/annual/} and \texttt{results/sentiment/}). On 1 December 2026 both analyses were rerun with the pinned library versions in \texttt{requirements.txt} and reproduced the stored results exactly; newer library versions shift some decimals but none of the findings. Figure~\ref{fig:pipeline} summarises the pipeline.
 
 \begin{figure}[h]
 \centering
 \resizebox{\linewidth}{!}{%
 \begin{tikzpicture}[
-  node distance=0.5cm and 0.45cm,
+  node distance=0.45cm and 0.45cm,
   box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum height=0.95cm, text width=2.45cm, fill=gray!8, execute at begin node={\hyphenpenalty=10000}},
   arr/.style={-{Stealth[length=2mm]}, thick}]
-\node[box] (text) {Central-bank\\ text};
-\node[box, below=of text] (mkt) {Yields, FX,\\ market tone};
-\node[box, below=of mkt] (macro) {Macro indicators\\ (annual)};
-\node[box, below=of macro] (rat) {Agency ratings};
-\node[box, right=of text, xshift=0.3cm] (fin) {FinBERT\\ polarity};
-\node[box, right=of mkt, xshift=0.3cm, yshift=-0.75cm, minimum height=2.4cm] (feat) {Feature engineering\\ 27 predictors:\\ lags, 3-month means,\\ seasonality};
-\node[box, right=of rat, xshift=0.3cm] (lab) {3-class labels\\ (default /\\ speculative /\\ investment)};
-\node[box, right=of feat, xshift=0.2cm, minimum height=2.4cm] (mod) {Ordered logit\\ XGBoost\\ Attention LSTM};
-\node[box, right=of mod, xshift=0.2cm, minimum height=2.4cm] (ev) {Chronological\\ evaluation\\ accuracy, ordinal\\ MAE, F1, AUC,\\ regional gap};
-\draw[arr] (text) -- (fin);
-\draw[arr] (fin) -- (feat);
-\draw[arr] (mkt) -- (feat);
-\draw[arr] (macro) -- (feat);
-\draw[arr] (rat) -- (lab);
-\draw[arr] (lab) -| (mod);
-\draw[arr] (feat) -- (mod);
-\draw[arr] (mod) -- (ev);
+\node[box] (wb) {World Bank WDI\\ (8 indicators)};
+\node[box, below=of wb] (imf) {IMF WEO, Oct.\ 2026\\ (debt, fiscal balance)};
+\node[box, below=of imf] (sp) {S\&P rating and\\ outlook histories};
+\node[box, below=of sp] (gdelt) {GDELT event files\\ (news tone)};
+\node[box, below=of gdelt] (bis) {BIS central-bank\\ speeches};
+\node[box, right=of bis, xshift=0.3cm] (fin) {FinBERT\\ sentence tone};
+\node[box, right=of imf, xshift=3.35cm, minimum height=3.2cm] (panel) {Yearly country panel\\ features to end of $t$;\\ rating at end of $t+1$};
+\node[box, right=of gdelt, xshift=3.35cm, minimum height=1.9cm] (sent) {Within-country\\ tone changes};
+\node[box, right=of panel, xshift=0.2cm, minimum height=3.2cm] (expA) {Experiment A\\ class, direction,\\ regional gap\\[2pt] ordered logit,\\ XGBoost, LSTM};
+\node[box, right=of sent, xshift=0.2cm, minimum height=1.9cm] (test) {Sentiment test\\ association,\\ out of sample};
+\node[box, right=of expA, xshift=0.2cm, yshift=-1.3cm, minimum height=2.4cm] (ev) {Evaluation\\ against\\ persistence,\\ chronological\\ test years};
+\draw[arr] (wb) -- (panel);
+\draw[arr] (imf) -- (panel);
+\draw[arr] (sp) -- (panel);
+\draw[arr] (gdelt) -- (sent);
+\draw[arr] (bis) -- (fin);
+\draw[arr] (fin) -- (sent);
+\draw[arr] (panel) -- (expA);
+\draw[arr] (panel) -- (test);
+\draw[arr] (sent) -- (test);
+\draw[arr] (expA) -- (ev);
+\draw[arr] (test) -- (ev);
 \end{tikzpicture}}
-\caption{Current pipeline. Text is scored with pretrained FinBERT and merged with market and macroeconomic series into a monthly country panel; ratings are mapped to three ordered classes.}
+\caption{Current pipeline. Every source is collected by a script in the repository; text is scored with pretrained FinBERT and summarised by country and year; all features use information up to the end of year $t$.}
 \label{fig:pipeline}
 \end{figure}
 
 \subsection{Sample, period and sources}
-The processed panel has 1,428 country-month records for 17 countries from January 2018 to December 2024 (84 months each). Nine countries form the African group: South Africa, Kenya, Ghana, Egypt, Nigeria, Ethiopia, Botswana, Morocco and Zambia. Eight other countries form an international comparison group. Sources include World Bank macroeconomic indicators, FRED financial series, curated rating events and sentiment inputs. Source availability and provenance are not uniform across countries.
-
-The rating data contain 23 curated rating/event records. The macroeconomic panel has 119 country-year rows expanded to monthly frequency, some entered manually. Market series include hardcoded fallback values where downloads failed. The stored market-tone series has 1,428 monthly values whose source field is marked ``hardcoded''; it is not a verified GDELT extraction. Of 82 stored central-bank texts, 68 are labelled \texttt{official\_summary} rather than verified original dated statements. The panel is suitable for demonstrating integration and model implementation, but these properties limit how its results can be read (Table~\ref{tab:data}).
+The panel covers 80 countries from 2000 to 2025: 29 in Africa (North and sub-Saharan Africa together, because the regional analysis compares Africa with the rest of the world), 15 in Asia-Pacific, 15 in Europe and Central Asia, 13 in Latin America, six in the Middle East and two in North America. Countries are joined across sources on ISO codes. Table~\ref{tab:data} lists the sources.
 
 \begin{table}[t]
 \centering\small
-\caption{Data inputs and their provenance.}
+\caption{Data sources and their provenance. Every source is collected by a script in \texttt{scripts/} and stored in \texttt{data/raw/}.}
 \label{tab:data}
 \begin{tabularx}{\linewidth}{lLL}
 \toprule
-Component & Recorded data & Consideration\\
+Source & Recorded data & Consideration\\
 \midrule
-Sovereign ratings & 23 curated event records; broad rating classes & Too few verified dated events for transition forecasting\\
-Macroeconomic indicators & 119 annual country-year rows, expanded monthly & Historical release timing needs review\\
-Market and FX indicators & Monthly series, some manual fallbacks & Source and availability need independent checks\\
-Market sentiment & 1,428 monthly rows labelled hardcoded & Not independent evidence of media tone\\
-Central-bank text & 82 texts, 68 tagged \texttt{official\_summary} & Some are summaries, not dated originals\\
-Model-ready data & 1,428 country-month rows & Supports exploratory classification\\
+World Bank WDI & Growth, inflation, current account, reserves, unemployment, GDP per capita, trade, FDI; 80 countries, 2000--2025; public API & Latest published vintage, not real-time\\
+IMF World Economic Outlook, Oct.\ 2026 & General government gross debt and overall fiscal balance (\% of GDP); debt 97\% filled, balance 99\%; IMF-estimate years flagged & 2025 values are actual data for 69 countries; latest vintage\\
+S\&P ratings (countryeconomy.com) & Long-term foreign-currency rating and outlook, 626 actions for 71 countries; complete from 2011 & Transcribed source; Ethiopia and Vietnam missing; one unverified action\\
+GDELT 1.0 event files & Daily files summarised by country of event: average tone and share of negative-tone articles; 80 countries & Tone usable only from 18 Feb.\ 2015; 14 June--1 July 2025 missing at source\\
+BIS central bankers' speeches & 7,614 dated speeches for 47 countries, 2011--2025, after cleaning; scored with FinBERT & 33 of the 80 countries have no speeches; 24 have enough for the test\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
+\paragraph{Ratings.} S\&P's own rating-history pages block scripted access, so ratings come from countryeconomy.com's transcription of S\&P actions. The source lists only 5 countries in 2000 and 48 in 2010, against 68--71 from 2011, so the modelling panel starts with ratings at the end of 2011; starting earlier would over-represent whichever countries happen to be listed. Spot checks match the known defaults (Argentina 2014 and 2019--20; Ecuador, Lebanon and Zambia 2020; Sri Lanka and Ghana 2022; Ukraine 2015 and 2022; Mozambique 2016; Cameroon 2023). Nine countries have no S\&P history in the source (Algeria, Ethiopia, Libya, Mali, Namibia, Sudan, Tanzania, Vietnam, Zimbabwe), eight of them African; Ethiopia and Vietnam are in fact rated, so these two are gaps in the source. One listed selective default (Bolivia, November 2017) is unverified.
+
+\paragraph{Fiscal data.} The October 2026 WEO revised 350 country-years of debt by more than two points of GDP. The largest revision is Senegal, where 2023--2025 debt rose from about 81\% to 121--136\% of GDP after a 2024 audit of unreported debt. IMF debt is used wherever available, and World Bank central-government debt only where the IMF has no figure.
+
+\paragraph{News tone.} Each daily GDELT 1.0 event file (4,685 files, about 38\,GB in all) is downloaded, summarised by the country where the event took place, and deleted. Until 17 February 2015 GDELT recorded tone on an unsigned scale; from the next day it became signed and article volume rose by about 60\%. Tone is therefore used only from 18 February 2015, and only as averages and ratios, never raw counts.
+
+\paragraph{Central-bank speeches.} Speeches come from a public copy of the BIS central bankers' speeches collection (19,742 speeches). Cleaning removed 33 duplicate postings, replaced 13 impossible dates with the publication date in the BIS URL, and corrected one misattributed country, leaving 7,614 speeches for 47 panel countries in 2011--2025. Coverage is thin outside richer economies: 33 of the 80 countries have no speeches, including the two regional central banks (BCEAO and BEAC) that serve eight panel countries, and only 24 countries have at least eight years with three or more speeches.
+
 \subsection{Financial-text scoring}
-Text is scored with the pretrained \texttt{ProsusAI/finbert} classifier, used for inference only; no fine-tuning on a sovereign-rating corpus was done. Each document is split on full stops into segments longer than 20 characters, tokenised with padding and truncation to 512 tokens, and processed in batches of eight. A softmax gives positive, negative and neutral probabilities. For document $d$ with $J_d$ segments, let $p^{+}_{dj}$ and $p^{-}_{dj}$ be the positive and negative probabilities of segment $j$. Document polarity and the country-level score are
+Every sentence of every speech is scored with the pretrained \texttt{ProsusAI/finbert} classifier, used for inference only; no fine-tuning on a sovereign-rating corpus was done. A softmax gives positive, negative and neutral probabilities. For speech $d$ with $J_d$ sentences, let $p^{+}_{dj}$ and $p^{-}_{dj}$ be the positive and negative probabilities of sentence $j$. Speech tone and the country-year tone are
 \begin{equation}
 s_d = \frac{1}{J_d}\sum_{j=1}^{J_d}\left(p^{+}_{dj}-p^{-}_{dj}\right),\qquad
-S^{\mathrm{CB}}_i = \frac{1}{D_i}\sum_{d=1}^{D_i} s_d,
+S^{\mathrm{CB}}_{i,t} = \frac{1}{|\mathcal{D}_{i,t}|}\sum_{d\in\mathcal{D}_{i,t}} s_d,
 \label{eq:finbert}
 \end{equation}
-where $D_i$ is the number of documents for country $i$. The score $S^{\mathrm{CB}}_i$ is merged into every month for that country. Because publication dates are not preserved in this aggregation, it is not a month-specific, forward-looking text signal.
+where $\mathcal{D}_{i,t}$ is the set of speeches by country $i$'s central bankers in year $t$. A year with fewer than three speeches is left missing, because one speech is too noisy a reading of a year (Turkey's 2022 tone of 0.64 comes from a single speech).
+
+A country's average tone mostly reflects style: Malaysian central bankers and the Filipino press sound upbeat whatever the economy does. The text features are therefore changes within a country, never raw levels. For a tone series $x_{i,t}$ (speech tone, GDELT tone or the share of negative-tone articles),
+\begin{equation}
+\Delta x_{i,t} = x_{i,t} - x_{i,t-1},\qquad
+\tilde x_{i,t} = x_{i,t} - \frac{1}{t - t_{0,i}}\sum_{s=t_{0,i}}^{t-1} x_{i,s},
+\label{eq:tone}
+\end{equation}
+where $t_{0,i}$ is the country's first year with data and the deviation $\tilde x_{i,t}$ needs at least two earlier years. Both use only years up to $t$.
 
 \subsection{Features}
-The unit of observation is a country-month $(i,t)$. Twenty-seven predictors go to XGBoost and the LSTM (Table~\ref{tab:vars}); eight go to the ordered-logit baseline. Country and region are used for alignment and subgroup reporting and are not predictors. For a series $x_{i,t}$, the three-month trailing mean and $k$-month lag are
-\begin{equation}
-\bar x_{i,t} = \frac{1}{|\mathcal{S}_{i,t}|}\sum_{s\in\mathcal{S}_{i,t}} x_{i,t-s},\qquad
-L^k x_{i,t} = x_{i,t-k},\quad k\in\{1,2,3\},
-\label{eq:lag}
-\end{equation}
-where $\mathcal{S}_{i,t}\subseteq\{0,1,2\}$ are the offsets available at that point in the country's series. Calendar month $m_t\in\{1,\dots,12\}$ is encoded as
-\begin{equation}
-\phi^{\sin}_t = \sin\!\left(\frac{2\pi m_t}{12}\right),\qquad
-\phi^{\cos}_t = \cos\!\left(\frac{2\pi m_t}{12}\right).
-\label{eq:season}
-\end{equation}
+Thirteen fundamentals describe the economy at the end of $t$ (Table~\ref{tab:vars}). A second feature set adds the rating state: the current notch and the outlook. The text features enter only the sentiment test. Missing values are filled only from the same country's earlier years, never later ones, and remaining gaps with training medians; standardisation is fitted on training rows only. Unit tests check that changing a future value does not change any feature.
 
 \begin{table}[t]
 \centering\footnotesize
-\caption{The 27 model predictors.}
+\caption{Model predictors. Statistics for the fundamentals are over the 970 modelling rows, before imputation.}
 \label{tab:vars}
 \begin{tabularx}{\linewidth}{lLl}
 \toprule
-Variable & Definition & Scale\\
+Variable & Definition & Source; missing\\
 \midrule
-\texttt{S\_CB} & Country-mean FinBERT polarity of central-bank text (Eq.~\ref{eq:finbert}), merged onto every month & Unitless, $-1$ to $1$; static per country\\
-\texttt{S\_MKT} & Country-month market/news tone from stored \texttt{gdelt\_avg\_tone}; marked hardcoded & Tone index\\
-\texttt{S\_CB\_3m}, \texttt{S\_MKT\_3m} & Three-month trailing means of the two sentiment series & As above\\
-\texttt{delta\_bond} & Monthly change in 10-year yield & Percentage points\\
-\texttt{delta\_fx} & Month-on-month change in exchange rate & Fractional return\\
-\texttt{delta\_bond\_3m}, \texttt{delta\_fx\_3m} & Three-month trailing means of the two changes & As above\\
-\texttt{yield\_10y} & Reported or fallback 10-year government yield & Percent\\
-\texttt{inflation} & Annual CPI inflation, repeated monthly & Percent per year\\
-\texttt{gdp\_growth} & Annual GDP growth, repeated monthly & Percent per year\\
-\texttt{debt\_gdp} & Public debt to GDP, repeated monthly & Percent of GDP\\
-\texttt{reserves\_months} & Reserve cover in months of imports, repeated monthly & Months\\
-\texttt{S\_CB\_lag1--3} & \texttt{S\_CB} lagged 1--3 months within country & Unitless\\
-\texttt{S\_MKT\_lag1--3} & \texttt{S\_MKT} lagged 1--3 months & Tone index\\
-\texttt{yield\_lag1--3} & \texttt{yield\_10y} lagged 1--3 months & Percent\\
-\texttt{cls\_lag1--3} & Rating class lagged 1--3 months & Class 0, 1, 2\\
-\texttt{month\_sin}, \texttt{month\_cos} & Seasonal encoding (Eq.~\ref{eq:season}) & Unitless\\
+\texttt{gdp\_growth} & Real GDP growth, \% & WDI; 0.0\%\\
+\texttt{gdp\_growth\_3y} & Three-year mean of growth & Derived; 0.0\%\\
+\texttt{inflation\_slog} & Inflation as $\operatorname{sgn}(x)\log(1+|x|)$, which keeps hyperinflation on a usable scale & WDI; 0.7\%\\
+\texttt{current\_account\_pct\_gdp} & Current account balance, \% of GDP & WDI; 1.2\%\\
+\texttt{reserves\_months\_imports} & Reserves in months of imports & WDI; 6.0\%\\
+\texttt{unemployment} & Unemployment, \% of labour force & WDI; 0.0\%\\
+\texttt{log\_gdp\_per\_capita} & Log GDP per capita, constant US\$ & WDI; 0.0\%\\
+\texttt{trade\_pct\_gdp} & Exports plus imports, \% of GDP & WDI; 1.4\%\\
+\texttt{fdi\_pct\_gdp} & FDI net inflows, \% of GDP & WDI; 0.0\%\\
+\texttt{debt\_to\_gdp} & General government gross debt, \% of GDP & IMF WEO; 1.5\%\\
+\texttt{debt\_change\_1y} & One-year change in debt, points of GDP & Derived; 1.6\%\\
+\texttt{fiscal\_balance} & Overall fiscal balance, \% of GDP & IMF WEO; 1.5\%\\
+\texttt{fiscal\_balance\_3y} & Three-year mean of the fiscal balance & Derived; 1.5\%\\
+\midrule
+\texttt{notch} & Current S\&P notch (0 = default, rising by one per notch to AAA) & S\&P\\
+\texttt{outlook\_score} & $-1$ negative or watch negative, 0 stable or developing, $+1$ positive or watch positive & S\&P\\
+\midrule
+\texttt{news\_tone\_change}, \texttt{news\_tone\_dev} & Change and deviation (Eq.~\ref{eq:tone}) of GDELT average tone & GDELT; from 2016\\
+\texttt{news\_negative\_change} & Change in the share of negative-tone articles & GDELT; from 2016\\
+\texttt{speech\_tone\_change}, \texttt{speech\_tone\_dev} & Change and deviation of FinBERT speech tone (Eq.~\ref{eq:finbert}) & BIS; 24 countries\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Missing within-country values are forward-filled, then backward-filled, then median-imputed. Annual macroeconomic values are repeated across twelve months rather than aligned to publication dates. As a result, \texttt{S\_CB} and its lags are constant within a country and act as country fixed effects rather than a time-varying text signal, and backward filling and retrospective annual data can introduce information that was not available at prediction time. The rating-class lags matter in particular: because ratings do not change in the panel, they let a model reproduce the current class without detecting any new credit event. We record these transformations as implemented, not as valid for prospective forecasting.
-
-\subsection{Rating labels}
-Letter ratings are mapped to three ordered classes $c_{i,t}\in\{0,1,2\}$: 0 for default-related ratings (SD, D, RD, C), 1 for speculative grade (BB+ to CC and Moody's equivalents), and 2 for investment grade (BBB$-$ and above). The target and the auxiliary change indicator are
+\subsection{Targets}
+Letter ratings are mapped to three ordered classes $c_{i,t}\in\{0,1,2\}$: 0 for default (SD, D), 1 for speculative grade (BB+ to C), and 2 for investment grade (BBB$-$ and above). The S\&P long-term foreign-currency scale is also mapped to a notch $n_{i,t}$, from 0 at default rising by one per notch to AAA. The targets are
 \begin{equation}
-y_{i,t} = c_{i,t+1},\qquad \Delta_{i,t} = \operatorname{sgn}(y_{i,t}-c_{i,t}).
+y_{i,t} = c_{i,t+1},\qquad d_{i,t} = \operatorname{sgn}(n_{i,t+1}-n_{i,t}),
 \label{eq:label}
 \end{equation}
-For each country's final month, the missing future class is filled with the current class. In the stored panel, no observation crosses a boundary between these broad classes, so $\Delta_{i,t}=0$ for all 1,428 rows. The current outcome therefore supports class-persistence analysis but not the intended rating-event study. This is the central gap between the project's aim and what has been measured so far.
+the class at the end of $t+1$ and the direction of the notch move ($-1$ downgrade, 0 none, $+1$ upgrade). The notch $n_{i,t+1}$ itself is the target of the regional analysis.
+
+\subsection{Splits}
+Rows are split by the year predicted, so every model is tested on years it never saw: training 2012--2017 (412 country-years, 69 countries), validation 2018--2019 (138) and test 2020--2025 (420, 71 countries), a period that includes COVID-19, the 2022 rate shock and several defaults (Table~\ref{tab:sample}).
+
+\begin{table}[t]
+\centering\small
+\caption{The modelling sample of Experiment A.}
+\label{tab:sample}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccccc}
+\toprule
+Split & Target years & Rows & Default & Speculative & Investment & Class changes & Downgrades & Upgrades\\
+\midrule
+Training & 2012--2017 & 412 & 4 & 209 & 199 & 16 & 68 & 32\\
+Validation & 2018--2019 & 138 & 1 & 71 & 66 & 2 & 10 & 16\\
+Test & 2020--2025 & 420 & 19 & 208 & 193 & 12 & 46 & 31\\
+\bottomrule
+\end{tabular}}
+\end{table}
 
 \subsection{Models}
 
-\paragraph{Ordered logistic regression.} {\sloppy A proportional-odds model uses eight standardised inputs: \texttt{S\_CB\_3m}, \texttt{S\_MKT\_3m}, \texttt{delta\_bond\_3m}, \texttt{delta\_fx\_3m}, \texttt{yield\_10y}, \texttt{gdp\_growth}, \texttt{debt\_gdp} and \texttt{reserves\_months}:\par}
+\paragraph{Persistence.} The baseline predicts that the class, or the notch, stays as it is: $\hat y_{i,t} = c_{i,t}$ and $\hat d_{i,t} = 0$. It needs no training and is right whenever the rating does not change.
+
+\paragraph{Outlook rule.} For the direction task, the obvious challenger to any model is the agencies' own forward guidance: the rule predicts a downgrade after a negative outlook or watch, an upgrade after a positive one, and no change otherwise, $\hat d_{i,t} = \operatorname{sgn}(o_{i,t})$, where $o_{i,t}$ is the outlook score.
+
+\paragraph{Ordered logistic regression.} A proportional-odds model for the three ordered classes,
 \begin{equation}
 P(y_{i,t}\le k\mid \mathbf{x}_{i,t}) = \sigma\!\left(\theta_k - \mathbf{x}_{i,t}^{\top}\boldsymbol\beta\right),\qquad k\in\{0,1\},
 \label{eq:ologit}
 \end{equation}
-with $\sigma(z)=1/(1+e^{-z})$, shared coefficients $\boldsymbol\beta$ and thresholds $\theta_0<\theta_1$. It is fitted by maximum likelihood on 408 training rows (statsmodels, BFGS, at most 500 iterations, no regularisation), with the scaler fitted on training data only.
+with $\sigma(z)=1/(1+e^{-z})$, shared coefficients $\boldsymbol\beta$ and thresholds $\theta_0<\theta_1$, fitted by maximum likelihood (statsmodels, BFGS, at most 500 iterations).
 
-\paragraph{XGBoost.} A gradient-boosted tree classifier uses all 27 standardised predictors with a three-class softmax objective and multiclass log-loss. The grid covered \texttt{n\_estimators} $\in\{200,400\}$, \texttt{max\_depth} $\in\{3,5\}$ and learning rate $\in\{0.05,0.10\}$, with subsample and column sampling fixed at 0.8. Validation accuracy selected 200 trees, depth 3 and learning rate 0.05. The model was then refitted on training plus validation data with class-balanced weights estimated from training labels (random state 42).
+\paragraph{XGBoost.} A gradient-boosted tree classifier with a softmax objective. The grid covers \texttt{n\_estimators} $\in\{200,400\}$, \texttt{max\_depth} $\in\{3,5\}$ and learning rate $\in\{0.05,0.10\}$, with subsample and column sampling fixed at 0.8 and class-balanced weights; validation accuracy selects the configuration, which is then refitted on training plus validation data. A second XGBoost classifier with the same grid predicts the notch direction $d_{i,t}$.
 
-\paragraph{Attention LSTM.} The network reads 12-month country histories of the 27 predictors and predicts the next stored class. It has one LSTM layer with 32 hidden units and 20\% dropout. Given hidden states $h_1,\dots,h_{12}$, attention weights and the context vector are
+\paragraph{LSTM.} A two-layer LSTM (64 hidden units, dropout 0.3) reads each country's last five years of features and predicts the next class from the last hidden state; years before a country's first observation repeat its first year. Training uses class-weighted cross-entropy, Adam (learning rate 0.001), batches of 32 and 60 epochs, keeping the epoch with the best validation accuracy.
+
+\paragraph{Regional gap.} To ask whether a region is rated above or below what its economy implies, a gradient-boosted regression (400 trees, depth 3, learning rate 0.05) of next year's notch on the thirteen fundamentals only is fitted on the training years. For each test country-year the residual is
 \begin{equation}
-\alpha_\tau = \frac{\exp(\mathbf{w}^{\top}h_\tau + b)}{\sum_{u=1}^{12}\exp(\mathbf{w}^{\top}h_u + b)},\qquad
-\mathbf{c} = \sum_{\tau=1}^{12}\alpha_\tau h_\tau.
-\label{eq:attn}
+r_{i,t} = n_{i,t+1} - \hat n_{i,t+1}(\mathbf{x}_{i,t}),
+\label{eq:resid}
 \end{equation}
-The context vector passes through a 32-unit ReLU layer with dropout and a three-logit output; the model has 8,996 parameters. Training uses class-weighted cross-entropy, Adam (learning rate 0.001, weight decay $10^{-4}$), batches of 64, gradient clipping at 1.0, and ReduceLROnPlateau (factor 0.5, patience 5), for up to 50 epochs with early stopping after ten epochs without validation-accuracy improvement. The run stopped at epoch 27. Selection used validation accuracy, not rating-event accuracy.
+and residuals are averaged by region with standard errors clustered by country, because a country's residuals are correlated across years.
+
+Each of the three class models is run on both feature sets. All models use random seed 42. Table~\ref{tab:config} summarises the configurations.
 
 \begin{table}[t]
 \centering\footnotesize
@@ -255,81 +291,173 @@ The context vector passes through a 32-unit ReLU layer with dropout and a three-
 \toprule
 Component & Architecture and hyperparameters & Training and selection\\
 \midrule
-FinBERT & \texttt{ProsusAI/finbert}; inference only; 512 tokens; segments $>$20 characters; batch 8 & Country-mean polarity; no task-specific fine-tuning\\
-Ordered logit & 8 inputs; logit link; BFGS; 500 iterations; no regularisation & Fitted on 408 training rows\\
-XGBoost & 27 inputs; \texttt{multi:softmax}; 200 trees; depth 3; LR 0.05; subsample and colsample 0.8; seed 42 & 8-point grid on validation accuracy; refit on train+validation with balanced weights\\
-Attention LSTM & 12 steps $\times$ 27 inputs; 1 layer; hidden 32; dropout 0.2; 8,996 parameters & Weighted cross-entropy; Adam; batch 64; early stopping patience 10; stopped at epoch 27\\
+FinBERT & \texttt{ProsusAI/finbert}; inference only; every sentence scored & Country-year mean tone; years with fewer than 3 speeches left missing\\
+Ordered logit & 13 or 15 inputs; logit link; BFGS; 500 iterations & Fitted on training years\\
+XGBoost (class, direction) & 200/400 trees; depth 3/5; LR 0.05/0.1; subsample and colsample 0.8 & 8-point grid on validation accuracy; balanced weights; refit on train+validation\\
+LSTM & 5 years $\times$ 13 or 15 inputs; 2 layers; hidden 64; dropout 0.3 & Weighted cross-entropy; Adam; batch 32; 60 epochs; best validation epoch\\
+Residual model & XGBoost regression; 400 trees; depth 3; LR 0.05 & Training years; region means with country-clustered s.e.\\
+Sentiment test & Logit with clustered s.e.; L2 logistic regression & Expanding window by target year; 2,000 country resamples\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Table~\ref{tab:config} summarises the configurations. NumPy and PyTorch seeds were set to 42. The pinned environment is scikit-learn 1.4.2, XGBoost 2.0.3, PyTorch 2.2.2, transformers 4.41.2 and statsmodels 0.14.2; these pins do not by themselves confirm the original run environment.
+\subsection{Sentiment test}
+News tone starts in 2015, so Experiment~A's 2012--2017 training window would contain about one year of it, and the speech sample has only six downgrades and six upgrades in 2020--2025, too few to test XGBoost or an LSTM meaningfully. The sentiment test therefore uses two simple designs for each source and outcome (a downgrade, and an upgrade, from the end of $t$ to the end of $t+1$). The controls are the notch, the outlook, the rating move during year $t$, GDP growth, inflation, debt, the change in debt, the fiscal balance and the current account. The move during year $t$ matters: news reports a downgrade in the year it happens and downgrades come in runs, so without it sentiment could look predictive merely by echoing the last move.
+\begin{itemize}
+\item \textbf{Association.} A logit of the outcome on the controls plus one standardised sentiment feature, with standard errors clustered by country.
+\item \textbf{Out of sample.} For each target year from 2020 to 2025, an L2-regularised logistic regression is trained on all earlier target years and predicts that year, with and without the sentiment features, on the same rows. Pooled AUC and log loss are compared, with a 90\% interval for the AUC gain from resampling whole countries 2,000 times.
+\end{itemize}
 
-\subsection{Splits and evaluation}
-The panel is split chronologically: training January 2018--December 2019 (408 rows), validation January 2020--December 2021 (408 rows), and test January 2022--December 2024 (612 rows). The LSTM builds sequences within each split, leaving 204 training, 204 validation and 408 test sequences (January 2023--December 2024). All models are compared on a shared subset of 408 test observations. Scaling is fitted on training data only. This guards against one form of leakage but not against retrospectively built predictors, backward filling or artificial rating persistence.
-
+\subsection{Evaluation}
 For $N$ observations with predicted classes $\hat y_n$ and observed classes $y_n$,
 \begin{equation}
 \mathrm{Acc} = \frac{1}{N}\sum_{n}\mathbb{1}[\hat y_n = y_n],\qquad
-\mathrm{MAE}_{\mathrm{ord}} = \frac{1}{N}\sum_{n}\left|\hat y_n - y_n\right|,
+F1_k = \frac{2P_kR_k}{P_k+R_k},\qquad \text{Macro-F1} = \frac{1}{3}\sum_{k}F1_k,
 \label{eq:acc}
 \end{equation}
-\begin{equation}
-F1_k = \frac{2P_kR_k}{P_k+R_k},\qquad \text{Macro-F1} = \frac{1}{3}\sum_{k=0}^{2}F1_k,
-\label{eq:f1}
-\end{equation}
-where $P_k$ and $R_k$ are precision and recall for class $k$. We also report one-versus-rest ROC AUC where probabilities are available, and the regional error gap
-\begin{equation}
-\Delta\mathrm{MAE} = \mathrm{MAE}^{\mathrm{Africa}}_{\mathrm{ord}} - \mathrm{MAE}^{\mathrm{benchmark}}_{\mathrm{ord}}.
-\label{eq:gap}
-\end{equation}
-These measure agreement on broad rating classes. Because country-months are not independent and the panel contains no real transitions, they do not measure early-warning accuracy, lead time or calibration of rating-change probabilities. We treat all of them as exploratory.
+where $P_k$ and $R_k$ are precision and recall for class $k$. Because class changes are rare, we also report accuracy on the rows whose class actually changes, where persistence scores zero. For the direction task we report, for downgrades and upgrades separately, recall, precision and the number of false alarms (moves predicted that did not happen), because recall alone flatters a model that flags many moves; persistence recalls neither. Intervals for recall and precision come from 2,000 bootstrap resamples of whole countries, because a country's rating moves are correlated across years, and are reported at the 90\% level. Country-years are not independent, and these measures do not capture lead time within the year. We treat all of them as exploratory.
 
 %======================================================================
 \section{Preliminary Results}
 %======================================================================
 
-\subsection{Model comparison}
+\subsection{Next-year rating class}
 
 \begin{table}[t]
 \centering\small
-\caption{Preliminary classification results on the shared 408-observation test subset (original runs). These measure broad-class agreement, not rating-change forecasting.}
-\label{tab:results}
-\begin{tabular}{lcccc}
+\caption{Next-year broad class, test years 2020--2025 (420 country-years, 71 countries). The last column is accuracy on the 12 country-years that change class.}
+\label{tab:annual}
+\begin{tabular}{lccc}
 \toprule
-Model & Accuracy & Ordinal MAE & Macro-F1 & OvR AUC\\
+Model & Accuracy & Macro-F1 & Accuracy on changes\\
 \midrule
-Ordered logistic regression$^{*}$ & 0.5858 & 0.4142 & 0.5665 & not reported\\
-XGBoost & 0.8529 & 0.1471 & 0.7993 & 0.9354\\
-Attention LSTM & \textbf{0.9387} & \textbf{0.0613} & \textbf{0.8626} & \textbf{0.9435}\\
+Persistence (same class) & \textbf{0.971} & \textbf{0.913} & 0.00\\
+\multicolumn{4}{l}{\emph{Fundamentals and current rating}}\\
+\quad XGBoost & 0.943 & 0.822 & 0.50\\
+\quad Ordered logit & 0.941 & 0.891 & 0.08\\
+\quad LSTM & 0.848 & 0.583 & 0.33\\
+\multicolumn{4}{l}{\emph{Fundamentals only}}\\
+\quad XGBoost & 0.843 & 0.576 & 0.50\\
+\quad LSTM & 0.788 & 0.543 & 0.50\\
+\quad Ordered logit & 0.741 & 0.534 & 0.50\\
 \bottomrule
-\multicolumn{5}{l}{\footnotesize $^{*}$From a later export; an earlier run reported different ordered-logit and XGBoost values.}
 \end{tabular}
 \end{table}
 
-On the broad-class task, the attention LSTM has the highest accuracy (93.87\%) and macro-F1 (0.863), followed by XGBoost (85.29\%, 0.799) and ordered logit (58.58\%, 0.567) (Table~\ref{tab:results}). In every case ordinal MAE equals one minus accuracy, so all errors are between adjacent classes. An earlier run gave different ordered-logit and XGBoost accuracies; we report the shared-subset values as recorded rather than treating the two runs as replications. None of these results has been revalidated on a point-in-time rating-event dataset.
+No model beats persistence on the class (Table~\ref{tab:annual}). Only 12 of the 420 test country-years change broad class, so carrying the current class forward is right 97.1\% of the time. The current rating carries most of the information: adding the notch and outlook lifts XGBoost from 84.3\% to 94.3\% and the ordered logit from 74.1\% to 94.1\%. The LSTM gains least from it, which is unsurprising with about 70 rows per year for a sequence network. XGBoost does catch half of the 12 class changes, but at the price of false changes elsewhere, and six events are too few to rank models on this measure.
 
-\subsection{Class persistence}
-The model-ready matrix has 672 investment-grade, 588 speculative-grade and 168 default-category observations. The rating-change field is zero throughout. A model that simply carries forward the current class is therefore the essential benchmark for the intended question, and the models above, which receive lagged rating classes as inputs, are measured on constructed next-month categories in a panel where categories never change. The evidence shows that the pipeline runs end to end as a classification system. It does not show that it gives early warning of downgrades.
+\subsection{Direction of the next notch move}
 
-\subsection{Regional error}
-Africa-minus-benchmark ordinal-MAE gaps are 0.1725 for ordered logit, 0.2778 for XGBoost and 0.1157 for the attention LSTM. Errors are higher for the African group in all three models. These are differences in prediction error within the constructed dataset. They do not establish unequal treatment by rating agencies or explain the regional differences, which could reflect class prevalence, sample construction, constructed sentiment variables or data availability. Direction-accuracy values were also computed but are not used here, because the label series contains no changes and the calculation relies on an imperfect proxy for the current class.
+\begin{table}[t]
+\centering\small
+\caption{Downgrade, no change or upgrade of the S\&P notch from $t$ to $t+1$, test years 2020--2025 (46 downgrades and 31 upgrades in 420 country-years). Recall and precision with 90\% country-bootstrap intervals; ``flagged'' is the number of moves predicted, of which ``false'' did not happen.}
+\label{tab:direction}
+\setlength{\tabcolsep}{4pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{3}{c}{Downgrades} & \multicolumn{3}{c}{Upgrades}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Model & Recall & Precision & Flagged (false) & Recall & Precision & Flagged (false)\\
+\midrule
+Persistence (no change) & 0.00 & -- & 0 (0) & 0.00 & -- & 0 (0)\\
+Outlook rule & \textbf{0.59} {\scriptsize[0.47, 0.72]} & \textbf{0.40} {\scriptsize[0.29, 0.54]} & 67 (40) & \textbf{0.29} {\scriptsize[0.15, 0.46]} & \textbf{0.38} {\scriptsize[0.21, 0.56]} & 24 (15)\\
+XGBoost, fund.\ + rating & 0.30 {\scriptsize[0.20, 0.43]} & 0.31 {\scriptsize[0.21, 0.42]} & 45 (31) & 0.23 {\scriptsize[0.09, 0.38]} & 0.25 {\scriptsize[0.13, 0.38]} & 28 (21)\\
+XGBoost, fundamentals & 0.17 {\scriptsize[0.09, 0.27]} & 0.18 {\scriptsize[0.10, 0.27]} & 44 (36) & 0.13 {\scriptsize[0.00, 0.26]} & 0.27 {\scriptsize[0.00, 0.44]} & 15 (11)\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+On the direction of the next notch move, the strongest predictor is the agencies' own outlook (Table~\ref{tab:direction}). The outlook rule catches 27 of the 46 downgrades (59\%) with 40 false alarms, a precision of 40\%, and 9 of the 31 upgrades with 15 false alarms. XGBoost with fundamentals and the current rating and outlook catches 14 downgrades (30\%) with 31 false alarms, and fundamentals alone catch 8 (17\%) with 36. On downgrades the two recall intervals do not overlap (upper bound 0.43 for XGBoost, lower bound 0.47 for the rule), so the rule's advantage is unlikely to be chance, even though XGBoost receives the outlook as an input. Macro-F1 over the three directions is 0.556 for the rule, 0.466 for XGBoost with the rating and 0.399 with fundamentals only, against 0.300 for persistence. The economic data therefore add little to what the agencies already signal through their outlooks, at least with this many events. The intervals are wide: with 46 downgrades, recall is uncertain by 20 to 25 percentage points for every method.
+
+\subsection{Does sentiment add predictive power?}
+
+\begin{table}[t]
+\centering\small
+\caption{Association of each sentiment feature with next year's downgrade or upgrade, controlling for fundamentals, the current rating and outlook, and the rating move during $t$. Odds ratios per standard deviation; p-values from country-clustered standard errors.}
+\label{tab:assoc}
+\begin{tabular}{llccccc}
+\toprule
+Outcome & Feature & Rows & Countries & Events & Odds ratio & $p$\\
+\midrule
+Downgrade & \texttt{news\_tone\_change} & 627 & 71 & 67 & 0.893 & 0.479\\
+ & \texttt{news\_tone\_dev} & 558 & 71 & 56 & 0.865 & 0.429\\
+ & \texttt{news\_negative\_change} & 627 & 71 & 67 & 1.062 & 0.697\\
+ & \texttt{speech\_tone\_change} & 251 & 24 & 15 & 1.488 & 0.377\\
+ & \texttt{speech\_tone\_dev} & 240 & 24 & 13 & 1.022 & 0.950\\
+\midrule
+Upgrade & \texttt{news\_tone\_change} & 627 & 71 & 53 & 0.761 & 0.086\\
+ & \texttt{news\_tone\_dev} & 558 & 71 & 47 & 0.893 & 0.552\\
+ & \texttt{news\_negative\_change} & 627 & 71 & 53 & 1.328 & 0.061\\
+ & \texttt{speech\_tone\_change} & 251 & 24 & 15 & 1.083 & 0.796\\
+ & \texttt{speech\_tone\_dev} & 240 & 24 & 14 & 1.585 & 0.130\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Out-of-sample prediction of next year's downgrade or upgrade, target years 2020--2025, with and without the sentiment features on the same rows. The interval for the AUC gain is from 2,000 resamples of countries.}
+\label{tab:oos}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llcccccc}
+\toprule
+Source & Outcome & Test rows & Events & AUC without & AUC with & AUC gain [90\% interval] & Log loss without / with\\
+\midrule
+News & Downgrade & 420 & 46 & 0.790 & 0.791 & $+0.001$ [$-0.012$, $0.016$] & 0.357 / 0.363\\
+News & Upgrade & 420 & 31 & 0.787 & 0.779 & $-0.007$ [$-0.026$, $0.015$] & 0.248 / 0.266\\
+Speech & Downgrade & 113 & 6 & 0.851 & 0.844 & $-0.006$ [$-0.019$, $0.006$] & 0.292 / 0.330\\
+Speech & Upgrade & 113 & 6 & 0.880 & 0.871 & $-0.009$ [$-0.050$, $0.016$] & 0.219 / 0.228\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Neither text source improves the prediction of rating moves beyond fundamentals and the current rating. No sentiment feature is significant at the 5\% level (Table~\ref{tab:assoc}). Worse news precedes downgrades in direction, but weakly ($p$ between 0.43 and 0.48). For upgrades, news tone points the wrong way (tone falls before upgrades, $p$ between 0.06 and 0.09), which is more likely noise than signal. Out of sample, adding sentiment changes the AUC by $-0.009$ to $+0.001$, every interval includes zero, and log loss gets slightly worse in all four cases (Table~\ref{tab:oos}).
+
+\subsection{Regional gap}
+
+\begin{table}[t]
+\centering\small
+\caption{Actual minus fundamentals-implied S\&P notch (Eq.~\ref{eq:resid}), test years 2020--2025, with standard errors clustered by country.}
+\label{tab:resid}
+\begin{tabular}{lcccc}
+\toprule
+Region & Countries & Country-years & Mean residual (notches) & Clustered s.e.\\
+\midrule
+Middle East & 6 & 36 & $-2.27$ & 1.12\\
+Africa & 21 & 120 & $\mathbf{-1.02}$ & 0.40\\
+Latin America & 13 & 78 & $-0.58$ & 0.71\\
+Europe and Central Asia & 15 & 90 & $-0.12$ & 0.45\\
+Asia-Pacific & 14 & 84 & $+1.31$ & 0.62\\
+North America & 2 & 12 & $+1.61$ & 0.49\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+African sovereigns are rated about one notch below what their fundamentals imply: the mean residual is $-1.02$ notches, about 2.5 standard errors from zero (Table~\ref{tab:resid}). The Middle East is further below, but with six countries the estimate is noisy; Asia-Pacific and North America sit above. This gap is not by itself evidence of agency bias. The fundamentals model leaves out institutional strength, governance and debt-payment history, which agencies weigh explicitly, so the residual is what those factors and any bias explain together.
+
+\subsection{The earlier monthly design}
+An earlier version of this project used a monthly panel of 17 countries (nine African) for 2018--2024, with 27 predictors including a FinBERT score of central-bank texts, market tone, bond-yield and exchange-rate changes, and three lags of the rating class. It reported 93.9\% accuracy for an attention LSTM, 85.3\% for XGBoost and 58.6\% for an ordered logit. On re-examination, that design could not measure rating-change forecasting, and it is no longer used for any claim in this paper. Its labels were constant over time: every country carried its 2024 consensus class for all 84 months, so Ghana and Zambia appear as defaulted from January 2018, although Zambia defaulted in late 2020 and Ghana in December 2022. The class lags therefore equalled the target, and the models could only learn which country a row belonged to. Several inputs were also not observed data. The market-tone series was generated: one tone value per country and year was typed into the data notebook, monthly values were produced by adding random noise to it, and article counts were drawn at random, with a seed that changes between runs. Of the 82 central-bank texts, 68 were summaries typed into the notebook rather than dated statements, and the central-bank score was a single constant per country. Nine countries, eight of them African, carried one typed-in bond yield per year (756 of the panel's monthly rows), and ten countries, eight of them African, used annual World Bank exchange rates (840 rows), so the yield and exchange-rate changes were zero in eleven of every twelve months for exactly the countries the project is about.
+
+Rerun against persistence, the constant labels make persistence trivially perfect (accuracy 1.000), and every model scores below it (XGBoost 0.902, LSTM 0.858, ordered logit 0.691). Dropping the sentiment features leaves XGBoost unchanged and improves the ordered logit (to 0.775) and the LSTM (to 0.902). With S\&P's month-end class as the label, the 16 rated countries change class only twice in 2022--2024, and no model catches a default. A monthly horizon with 16 countries leaves almost no rating events to learn from. These findings motivated the yearly 80-country panel, in which every input comes from a documented, dated source collected by a script, and in which the text signals are measured rather than assumed. The monthly notebooks remain in the repository as a record of the earlier design.
 
 %======================================================================
 \section{Discussion and Limitations}
 %======================================================================
 
-The pipeline produces predictions and performance summaries across three learner families, but it does not yet answer the main research question. The key limitation is the difference between a panel of persistent rating categories and a verified, dated record of real upgrades and downgrades. Since current and future classes never differ in the model-ready data, high category accuracy is compatible with the models adding little new information about actual rating transitions.
+The results answer RQ4 and, provisionally, RQ1 and RQ3. Rating persistence is a very strong benchmark: on broad classes no model beats it. On the direction of the next notch move, no model beats a rule that follows the agencies' own outlooks: the outlook rule catches about twice as many downgrades as the best model, at higher precision. The forward-looking information in this panel sits mainly in the outlooks, and the economic data add little to it with the number of events available. This is a useful negative result for early-warning work: a model of sovereign rating changes should be judged against the outlook, not only against persistence. Within this design, neither news tone nor central-bank speech tone adds predictive power beyond fundamentals and the current rating, so the hybrid model of RQ3 does not yet improve on a fundamentals-and-outlook model. RQ2 cannot be tested yet, because bond spreads and CDS, the strongest known early signals of rating moves, are not available for most of the panel.
 
-The second limitation is input timing and provenance. Hardcoded market tone, summarised central-bank records, fallback bond and exchange-rate series, and backward-filled variables mean that some inputs may not match what was observable when a prediction would have been made. Annual macroeconomic values are carried across months without release dates. The country-constant \texttt{S\_CB} means the text channel currently acts as a country effect, so RQ1 cannot yet be tested. The current evidence therefore does not support claims that sentiment improves forecasting, that the LSTM gives a reliable advantage, or that the model can forecast rating actions months ahead.
+The binding constraint is the number of rating events, not the number of features. The test years hold 46 downgrades, 31 upgrades and 12 class changes, and the speech subset only six of each, so the direction results carry intervals of 20 to 25 percentage points and the sentiment results cannot rule out small effects. The text signals have their own limits: speeches cover 24 countries well and 33 not at all, mostly lower-income and African; news tone starts in 2015; and FinBERT is used without adaptation to local financial language, which matters in African markets~\citep{terblanche2021}. A yearly horizon also hides when within the year a rating moved, so lead time cannot be measured.
 
-The regional gaps raise questions worth pursuing, since errors are consistently larger for African countries, but they need controls for sample size, country composition and estimation uncertainty before they can be interpreted.
+Input timing is not fully point-in-time. The macroeconomic and fiscal data are the latest published vintage, not what was known at the time, so past years include later revisions, such as Senegal's debt; this is a common simplification that slightly flatters any model. One data error is known: World Bank trade is recorded as zero for Venezuela in 2000--2011, which is impossible and should be treated as missing. Only S\&P ratings are used, and outlook changes, which are far more frequent than rating changes, are not yet used as targets.
+
+The regional gap is the clearest finding: African ratings are about one notch below what fundamentals imply, with an interval that excludes zero. It raises questions worth pursuing, but without governance, institutional and payment-history controls it cannot separate agency judgement from omitted factors, and it rests on the 21 African countries that S\&P rates in the source.
 
 %======================================================================
 \section{Next Phase}
 %======================================================================
 
-The next phase turns the pipeline into a genuine rating-event study. Table~\ref{tab:plan} lists the planned work against the gaps identified above.
+The next phase addresses the event constraint first, then the missing signals. Table~\ref{tab:plan} lists the planned work against the gaps identified above.
 
 \begin{table}[t]
 \centering\small
@@ -339,15 +467,13 @@ The next phase turns the pipeline into a genuine rating-event study. Table~\ref{
 \toprule
 Gap in current stage & Planned change\\
 \midrule
-No real rating transitions & Build a verified event history from all three agencies with announcement dates, effective dates, outlook and watch actions, and full notch-level scales.\\
-Broad 3-class target & Define the target as a verified upgrade or downgrade (notch-level) within horizon $h$ of a forecast origin, e.g.\ $h\in\{3,6,12\}$ months.\\
-Static text signal & Collect dated original central-bank statements and news; score each with FinBERT and aggregate by publication month; test fine-tuning on locally relevant financial text~\citep{terblanche2021}.\\
-Hardcoded market tone & Replace with a verified GDELT extraction or another documented news-tone source.\\
-Look-ahead in features & Remove backward filling; align macroeconomic data to historical release dates (vintages); use only data available at each origin.\\
-Weak baselines & Compare against rating persistence, outlook-based rules, macro-only, market-only, text-only and combined models.\\
-Class-agreement metrics & Report event recall, false-alarm rate, lead time, precision--recall AUC, Brier score and calibration of event probabilities, with country-clustered uncertainty.\\
-Small sample & Expand country coverage and period; consider pooled event-history or survival models suited to rare events.\\
-Regional gap & Compare regions with controls for sample size and composition, and with confidence intervals.\\
+Too few rating events & Parse the Moody's (59 countries) and Fitch (71 countries) histories already saved from the same source, roughly tripling rating actions, and use outlook changes as an additional, more frequent target.\\
+Yearly horizon & Use announcement dates in the rating histories to build forecast origins within the year, with targets at horizons $h\in\{3,6,12\}$ months, so that lead time can be measured.\\
+No market signals & Add government bond yields and spreads from the IMF's financial statistics and OECD rates, so that RQ2 can be tested.\\
+No governance data & Add the World Bank Worldwide Governance Indicators for all 80 countries, and test whether the African gap survives them.\\
+Thin text coverage & Complete the central-bank statement collection (including OCR of scanned statements) for countries without BIS speeches; test FinBERT fine-tuned on locally relevant financial text~\citep{terblanche2021}.\\
+Revised data & Use real-time vintages of macroeconomic and fiscal data, and correct known source errors.\\
+Beating the outlook & Model rating moves conditional on the outlook (for example, which negative outlooks end in a downgrade, and when), and report lead time, precision--recall AUC, Brier score and calibration of event probabilities, with country-clustered uncertainty.\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -357,13 +483,13 @@ Formally, for country $i$ at origin $t$, the planned target is
 E_{i,t}^{(h)} = \mathbb{1}\!\left[\text{verified downgrade (or upgrade) of country } i \text{ in } (t,\,t+h]\right],
 \label{eq:event}
 \end{equation}
-predicted from features $\mathbf{x}_{i,\le t}$ built only from information published by $t$. The main test is whether a combined text-and-market model improves event recall and lead time over rating persistence and over macro-only and market-only models, at a fixed false-alarm rate.
+predicted from features $\mathbf{x}_{i,\le t}$ built only from information published by $t$. The main test is whether a combined text-and-market model improves event recall and lead time over the outlook rule, rating persistence and fundamentals-only models, at a fixed false-alarm rate.
 
 %======================================================================
 \section{Conclusion}
 %======================================================================
 
-This project asks whether financial language and market dynamics can add timely information to sovereign risk assessments for African and emerging economies. At this stage, it contributes an open pipeline that combines FinBERT-scored central-bank text with market and macroeconomic signals, three implemented model families, and preliminary results on a broad rating-class task. Those results show the system works end to end, but because broad rating classes never change in the current panel and several inputs are not point-in-time, they do not yet measure the ability to forecast rating changes. The next phase, built on a verified dated event history, point-in-time features and evaluation against rating persistence on real transitions, will test that question directly.
+This project asks whether financial language and market dynamics can add timely information to sovereign risk assessments for African and emerging economies. At this stage, it contributes an 80-country yearly panel built from documented, dated sources, two text signals measured from news and central-bank speeches, and an evaluation of three model families against rating persistence. Persistence is not beaten on the rating class; on the direction of the next move, a rule that follows the agencies' outlooks catches 59\% of downgrades a year ahead, about twice as many as the best model; news and speech tone add no predictive power beyond fundamentals and the current rating; and African sovereigns sit about one notch below what their fundamentals imply. The limit on all of these results is the small number of rating events. The next phase, which adds two more agencies, outlook changes, market spreads, governance indicators and sub-annual horizons, will test the market-signal question and whether the regional gap survives institutional controls.
 
 %======================================================================
 \begin{thebibliography}{29}
@@ -449,7 +575,7 @@ Xu, Y. and Keselj, V. (2019). Stock prediction using deep learning and sentiment
 \section{Code and Reproducibility}
 %======================================================================
 
-The implementation is public at\\ \url{https://github.com/George-techie/sovereign-credit-rating-prediction}. The repository holds raw and processed data, four sequential notebooks (data collection, feature engineering, model training, evaluation), Python modules with unit tests, saved models and predictions, and a pinned environment (Table~\ref{tab:repo}).
+The implementation is public at\\ \url{https://github.com/George-techie/sovereign-credit-rating-prediction}. Every data source is collected by a script, the experiments are run by one script each, and the results in this paper are the files those scripts write. The pinned environment (Python 3.11; \texttt{requirements.txt}) reproduces them exactly. The repository has 94 unit tests, including tests that changing a future value does not change any feature (Table~\ref{tab:repo}).
 
 \begin{table}[H]
 \centering\footnotesize
@@ -459,12 +585,12 @@ The implementation is public at\\ \url{https://github.com/George-techie/sovereig
 \toprule
 Section & Repository location & Contents\\
 \midrule
-Data sources & \texttt{data/raw/}; \texttt{notebooks/01\_data\_download.ipynb}; \texttt{src/data.py} & Ratings, macro, FX, yields, market tone, central-bank text\\
-Features and FinBERT & \texttt{notebooks/02\_feature\_\allowbreak engineering.ipynb}; \texttt{src/features.py}; \texttt{data/processed/} & Sentiment scoring, 27 predictors, model-ready panel\\
-Models & \texttt{notebooks/03\_model\_training.ipynb}; \texttt{src/train.py}; \texttt{config/config.yaml} & Ordered logit, XGBoost, attention LSTM\\
-Evaluation & \texttt{notebooks/04\_evaluation\_\allowbreak bias\_analysis.ipynb}; \texttt{src/evaluate.py}; \texttt{src/metrics.py}; \texttt{results/full\_metrics\_table.csv}; \texttt{results/model\_summary.csv} & Classification metrics and Table~\ref{tab:results}\\
-Regional error & \texttt{src/bias\_analysis.py}; \texttt{results/bias\_analysis.csv}; \texttt{results/direction\_accuracy.csv} & Africa-minus-benchmark gaps\\
-Reproducibility & \texttt{requirements.txt}; \texttt{Dockerfile}; \texttt{tests/}; \texttt{results/} (\texttt{scaler.pkl}, \texttt{xgboost\_model.json}, \texttt{lstm\_best.pt}) & Environment, tests, saved artefacts\\
+Fundamentals and ratings & \texttt{scripts/collect\_worldbank.py}; \texttt{scripts/parse\_weo.py}; \texttt{scripts/collect\_sp\_ratings.py}; \texttt{src/ratings.py}; \texttt{data/raw/macro/}; \texttt{data/raw/credit\_ratings/} & World Bank indicators, IMF WEO debt and fiscal balance, S\&P histories\\
+Text signals & \texttt{scripts/collect\_gdelt\_tone.py}; \texttt{scripts/prepare\_bis\_speeches.py}; \texttt{src/speeches.py}; \texttt{scripts/score\_finbert.py}; \texttt{notebooks/05\_finbert\_colab.ipynb}; \texttt{data/raw/gdelt/}; \texttt{data/raw/central\_bank\_texts/} & GDELT news tone, cleaned BIS speeches, FinBERT scores\\
+Panel and Experiment A & \texttt{src/annual\_panel.py}; \texttt{src/annual\_experiment.py}; \texttt{scripts/run\_annual\_experiment.py}; \texttt{results/annual/} & Tables~\ref{tab:sample}, \ref{tab:annual}, \ref{tab:direction} and \ref{tab:resid}\\
+Sentiment test & \texttt{src/sentiment.py}; \texttt{scripts/run\_sentiment\_test.py}; \texttt{results/sentiment/} & Tables~\ref{tab:assoc} and \ref{tab:oos}\\
+Earlier monthly design & \texttt{notebooks/01}--\texttt{04}; \texttt{src/monthly\_experiment.py}; \texttt{scripts/run\_monthly\_experiment.py}; \texttt{results/monthly/} & Re-examination against persistence\\
+Reproducibility & \texttt{requirements.txt}; \texttt{Dockerfile}; \texttt{tests/} & Pinned environment and unit tests\\
 \bottomrule
 \end{tabularx}
 \end{table}
