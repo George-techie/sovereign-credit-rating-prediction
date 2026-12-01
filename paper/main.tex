@@ -1,0 +1,472 @@
+\documentclass[11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[hyphens]{url}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=black]{hyperref}
+
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\renewcommand{\arraystretch}{1.12}
+
+\title{\textbf{Predicting Sovereign Credit Rating Changes Using\\ Financial Sentiment and Market Signals}\\[4pt]
+\large Working Paper --- Ongoing Project}
+
+\author{
+George Nyatangi\\
+Carnegie Mellon University\\
+\texttt{gnyatang@andrew.cmu.edu}
+}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Sovereign credit ratings shape borrowing costs and access to capital, yet they are revised only periodically while markets and financial news move continuously. This project asks whether financial sentiment extracted from text, combined with bond yields, exchange rates and macroeconomic indicators, can give timely information about future sovereign rating changes, with a focus on African and emerging economies. We report the current stage of the work: a panel of 1,428 country-month observations for 17 countries (nine African) from 2018 to 2024; a FinBERT pipeline that scores central-bank text; 27 engineered predictors; and three model families, namely ordered logistic regression, XGBoost and an attention-based LSTM. On a chronological test subset, the attention LSTM classifies broad rating categories (investment grade, speculative, default) with 93.9\% accuracy and macro-F1 0.863, against 85.3\% for XGBoost and 58.6\% for ordered logit. These numbers do not yet answer the research question. The broad rating class never changes from one month to the next in the current panel, so the models reproduce persistent categories rather than forecast upgrades or downgrades. Several inputs are also not point-in-time: the central-bank sentiment score is a country-level constant, the market-tone series is hardcoded, and backward filling can pass later values to earlier dates. We document the implemented pipeline, report the preliminary results with these caveats, and set out the next phase: a verified, dated rating-event dataset with point-in-time features and evaluation against rating persistence on genuine transitions.
+\end{abstract}
+
+\noindent\textbf{Keywords:} sovereign credit ratings; financial sentiment; FinBERT; bond yields; exchange rates; emerging markets; Africa; LSTM.
+
+\medskip
+\noindent\textbf{Project status.} Data pipeline, sentiment scoring, feature engineering and three baseline models are implemented and evaluated on a broad-class task. The rating-event forecasting study, which is the main research question, is the next phase and has not yet been run. Code and data: \url{https://github.com/George-techie/sovereign-credit-rating-prediction}.
+
+%======================================================================
+\section{Introduction}
+%======================================================================
+
+Sovereign credit ratings (SCRs) tell investors, policymakers and international financial institutions how creditworthy a country is perceived to be. They affect borrowing costs, investment and access to global capital markets~\citep{mutize2021}. The major credit rating agencies (CRAs), Standard \& Poor's, Moody's and Fitch, have nonetheless been questioned over transparency and over how comparable their ratings are for African and emerging economies. Some studies raise concerns about how country-specific institutional and economic factors enter rating assessments~\citep{canbaloglu2019,keng2025}. Differences in ratings and risk perceptions may in turn affect borrowing conditions, although their causes and size need empirical study.
+
+Timeliness is a second concern. Ratings are revised periodically while market information changes daily, which can delay how investors react to economic change~\citep{meyer2021}. This matters most in emerging markets, where economic and political conditions can shift quickly, and the timing of rating actions may affect how investors read changing conditions~\citep{gossel2025}.
+
+Machine learning and natural language processing (NLP) offer a way to study this. Transformer models such as BERT and its financial variant FinBERT can extract signal from unstructured financial text~\citep{correia2022,karanikola2023}. Bond yields and exchange-rate movements also carry information about sovereign risk~\citep{dellacorte2022,slusarczyk2020}. Investor perception of sovereign risk is tied to exchange rates, portfolio flows and domestic macroeconomic variables~\citep{lefatsa2025,muzindutsi2025}, and sentiment from news and volatility indices has been studied as an early indicator of market stress~\citep{korsah2025}. In principle, textual sentiment and market indicators can be evaluated together as complementary signals of sovereign credit risk. Whether they improve on existing assessments is an empirical question.
+
+\subsection{Problem statement}
+The link between sovereign ratings and development financing has drawn particular attention in African economies. \citet{mutize2021} discuss trends in rating decisions affecting African countries and their possible effects on financing. Financing constraints have many causes, and the specific role of ratings cannot be established from such observations alone. Some authors argue that downgrades can constrain financing and policy choices, depending on economic and institutional conditions~\citep{patomaki2024}, and the mismatch between continuous market movement and periodic rating announcements raises questions about how timely rating signals are~\citep{meyer2021}. Bond yields reflect investor expectations, but the incremental value of combining market indicators with textual sentiment in African markets has not been well tested~\citep{apel2025}. The core problem of this project is whether market signals and financial language together give additional, timely information about sovereign risk in African economies.
+
+\subsection{Aim and research questions}
+The aim is to build and evaluate a machine learning model that predicts sovereign credit rating changes in African and emerging economies from financial sentiment and market signals. The primary question is:
+
+\begin{quote}
+Can a hybrid model combining financial sentiment and market signals predict sovereign credit rating changes in African and emerging economies accurately and early?
+\end{quote}
+
+\noindent It breaks into four sub-questions:
+\begin{enumerate}
+\item[\textbf{RQ1.}] How does financial sentiment extracted from text affect sovereign rating predictions?
+\item[\textbf{RQ2.}] How much predictive value do bond yields and exchange-rate movements carry for rating changes?
+\item[\textbf{RQ3.}] Does a hybrid model combining sentiment and market signals improve the accuracy and timeliness of sovereign risk assessment?
+\item[\textbf{RQ4.}] How does the proposed model compare with simple statistical and rating-persistence baselines, with agency ratings as the observed reference outcomes?
+\end{enumerate}
+
+\subsection{Current stage and contributions so far}
+This paper reports work in progress. The contributions at this stage are:
+\begin{itemize}
+\item An end-to-end, open pipeline that assembles ratings, macroeconomic data, bond yields, exchange rates, market tone and central-bank text for 17 countries, scores the text with FinBERT, and builds 27 predictors.
+\item Implementations of three model families (ordered logit, XGBoost, attention LSTM) with a chronological split and shared evaluation subset.
+\item Preliminary results on a broad rating-class task, reported together with a careful account of why they do not yet measure rating-change forecasting.
+\item A concrete specification of the data and evaluation design needed for the rating-event study that forms the next phase.
+\end{itemize}
+
+\subsection{Significance}
+Academically, the project adds to work on AI and NLP in financial forecasting~\citep{correia2022,karanikola2023,xu2019} by testing textual sentiment and market indicators together for sovereign risk in emerging markets, especially Africa. In practice, if validated on reliable historical data, the approach could give policymakers, investors and development agencies additional signals for assessing sovereign risk. It has not been shown to reduce risk premiums or improve capital allocation. \citet{korsah2025} find that sentiment indicators combined with market data can improve crisis early warning in African frontier markets; whether this extends to sovereign rating changes is open.
+
+%======================================================================
+\section{Related Work}
+%======================================================================
+
+\subsection{Rating agency assessments of African sovereigns}
+The possibility of bias in CRA assessments of African economies is discussed widely. \citet{mutize2021} note that while CRAs remain the main providers of sovereign risk information, their assessments may not fully capture country-specific characteristics. \citet{keng2025} argues that ratings can reflect institutional and political judgements, raising questions about consistency across countries. \citet{canbaloglu2019} find rating differences among Turkey, South Africa and Hungary that observed macroeconomic indicators do not fully explain. Together these studies motivate research into rating comparability rather than establishing deliberate discrimination.
+
+Ratings are also linked to development outcomes. \citet{meyer2021} show that sovereign ratings are associated with investment inflows and growth in South Africa, though causality needs care. \citet{keng2025} stresses the role of CRAs in Eurobond issuance and access to development finance, and \citet{gossel2025} study links between rating changes and democratic governance in sub-Saharan Africa. \citet{patomaki2024} places CRAs within a global financial system with unequal bargaining power and argues that greater methodological transparency could address comparability concerns without losing the usefulness of ratings. \citet{mutize2021} likewise call for engagement with CRA methodologies rather than rejection. Rating comparability should therefore be examined across economic, political and methodological dimensions rather than presumed from aggregate differences.
+
+\subsection{Exchange rates and sovereign risk}
+Exchange-rate changes affect both a country's ability to repay debt and how investors view it. \citet{dellacorte2022} show that currency depreciation, volatility and crash risk are strongly associated with rising sovereign CDS spreads, and that sovereign risk forecasts predict currency excess returns. \citet{bernoth2021} find that emerging economies with high foreign-currency exposure see higher sovereign risk when the local currency weakens against the US dollar, with the effect transmitted mainly through currency mismatch in the private sector. \citet{amstad2020} show that the historical gap between foreign- and local-currency sovereign risk has narrowed as reserves grew and reliance on foreign borrowing fell, but that this could reverse.
+
+Exchange-rate dynamics in emerging markets reflect both global and domestic factors. \citet{goda2020} show that central bank interventions, commodity prices and capital flows drive real effective exchange-rate volatility. For South Africa, \citet{lefatsa2025} find that global risk sentiment, gold prices and interest-rate differentials drive Rand volatility, with risk-off episodes producing immediate depreciation, and \citet{muzindutsi2025} show that political and fiscal country risk affect portfolio inflows through exchange-rate expectations. Exchange rates thus act both as economic drivers and as perceptual signals of sovereign risk.
+
+\subsection{Bond yields as forward-looking indicators}
+Government bond yields reflect investor expectations about macroeconomic conditions, monetary policy and sovereign risk. \citet{slusarczyk2020} document close links between South African bond yields, exchange rates, interest rates and other financial variables, with currency weakness, inflation and higher debt associated with higher yields. \citet{nhlapho2020} find asymmetric effects of political and economic country risk on bond returns. \citet{apel2025} show that forward-looking content in central-bank news predicts future yield changes, especially at short maturities, and \citet{moench2022} find that yield news shocks with no immediate effect can explain up to half of future yield changes. \citet{equiza2024} show forward-looking effects of central bank asset purchases on yields and term premia in the euro area, and \citet{bonelli2025} finds that forward-looking indicators, including yields, explain changes in the US equity risk premium better than conventional measures. Bond yields therefore carry information on both the current state and the expected path of sovereign risk.
+
+\subsection{Sentiment analysis and deep learning in financial prediction}
+Deep learning models can extract predictive signal from financial text, but their advantage depends on data and task design. \citet{correia2022} compare convolutional and LSTM networks for sentiment classification on heterogeneous data. \citet{xu2019} use attention-based LSTMs on tweet sentiment, prices and technical indicators and find sentiment most informative when created between market close and the next open. \citet{karanikola2023} compare classical methods with BERT and FinBERT and find that deep models usually win, though classical methods can match them with good text representation and data augmentation.
+
+Local adaptation matters in emerging and African markets. \citet{terblanche2021} find that some pretrained sentiment analysers underperform on South African financial news, where adjusted lexicon-based and classical methods do better. \citet{mcwera2023} show that heterogeneous ensembles beat single classifiers at predicting the direction of South African bank stocks, without text inputs. Beyond returns, \citet{korsah2025} find that XGBoost with VIX and a news sentiment index, alongside prices and exchange rates, anticipates crises in African frontier stock markets better than other methods. These studies suggest that sentiment-based learning is relevant to forecasting and to detecting market stress in fragile financial systems, but none tests it on sovereign rating changes.
+
+\subsection{Gap}
+Prior work shows that exchange rates, bond yields and sentiment each carry information about sovereign or market risk, and that ratings of African sovereigns raise questions of timeliness and comparability. No study we are aware of tests whether combining central-bank sentiment with market and macroeconomic signals helps forecast sovereign rating changes for African economies against rating persistence. This project aims to fill that gap.
+
+%======================================================================
+\section{Data and Methods}
+%======================================================================
+
+\subsection{Design}
+The project uses a quantitative exploratory design. The current pipeline implements a classification task on historical country-month observations with three model families. The broader objective remains forecasting future upgrades and downgrades. We keep the two tasks apart throughout, because predicting an existing rating category does not show an ability to anticipate a change. All values reported here come from the original runs; no models were retrained for this paper. Figure~\ref{fig:pipeline} summarises the pipeline.
+
+\begin{figure}[h]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.5cm and 0.45cm,
+  box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum height=0.95cm, text width=2.45cm, fill=gray!8, execute at begin node={\hyphenpenalty=10000}},
+  arr/.style={-{Stealth[length=2mm]}, thick}]
+\node[box] (text) {Central-bank\\ text};
+\node[box, below=of text] (mkt) {Yields, FX,\\ market tone};
+\node[box, below=of mkt] (macro) {Macro indicators\\ (annual)};
+\node[box, below=of macro] (rat) {Agency ratings};
+\node[box, right=of text, xshift=0.3cm] (fin) {FinBERT\\ polarity};
+\node[box, right=of mkt, xshift=0.3cm, yshift=-0.75cm, minimum height=2.4cm] (feat) {Feature engineering\\ 27 predictors:\\ lags, 3-month means,\\ seasonality};
+\node[box, right=of rat, xshift=0.3cm] (lab) {3-class labels\\ (default /\\ speculative /\\ investment)};
+\node[box, right=of feat, xshift=0.2cm, minimum height=2.4cm] (mod) {Ordered logit\\ XGBoost\\ Attention LSTM};
+\node[box, right=of mod, xshift=0.2cm, minimum height=2.4cm] (ev) {Chronological\\ evaluation\\ accuracy, ordinal\\ MAE, F1, AUC,\\ regional gap};
+\draw[arr] (text) -- (fin);
+\draw[arr] (fin) -- (feat);
+\draw[arr] (mkt) -- (feat);
+\draw[arr] (macro) -- (feat);
+\draw[arr] (rat) -- (lab);
+\draw[arr] (lab) -| (mod);
+\draw[arr] (feat) -- (mod);
+\draw[arr] (mod) -- (ev);
+\end{tikzpicture}}
+\caption{Current pipeline. Text is scored with pretrained FinBERT and merged with market and macroeconomic series into a monthly country panel; ratings are mapped to three ordered classes.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Sample, period and sources}
+The processed panel has 1,428 country-month records for 17 countries from January 2018 to December 2024 (84 months each). Nine countries form the African group: South Africa, Kenya, Ghana, Egypt, Nigeria, Ethiopia, Botswana, Morocco and Zambia. Eight other countries form an international comparison group. Sources include World Bank macroeconomic indicators, FRED financial series, curated rating events and sentiment inputs. Source availability and provenance are not uniform across countries.
+
+The rating data contain 23 curated rating/event records. The macroeconomic panel has 119 country-year rows expanded to monthly frequency, some entered manually. Market series include hardcoded fallback values where downloads failed. The stored market-tone series has 1,428 monthly values whose source field is marked ``hardcoded''; it is not a verified GDELT extraction. Of 82 stored central-bank texts, 68 are labelled \texttt{official\_summary} rather than verified original dated statements. The panel is suitable for demonstrating integration and model implementation, but these properties limit how its results can be read (Table~\ref{tab:data}).
+
+\begin{table}[t]
+\centering\small
+\caption{Data inputs and their provenance.}
+\label{tab:data}
+\begin{tabularx}{\linewidth}{lLL}
+\toprule
+Component & Recorded data & Consideration\\
+\midrule
+Sovereign ratings & 23 curated event records; broad rating classes & Too few verified dated events for transition forecasting\\
+Macroeconomic indicators & 119 annual country-year rows, expanded monthly & Historical release timing needs review\\
+Market and FX indicators & Monthly series, some manual fallbacks & Source and availability need independent checks\\
+Market sentiment & 1,428 monthly rows labelled hardcoded & Not independent evidence of media tone\\
+Central-bank text & 82 texts, 68 tagged \texttt{official\_summary} & Some are summaries, not dated originals\\
+Model-ready data & 1,428 country-month rows & Supports exploratory classification\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Financial-text scoring}
+Text is scored with the pretrained \texttt{ProsusAI/finbert} classifier, used for inference only; no fine-tuning on a sovereign-rating corpus was done. Each document is split on full stops into segments longer than 20 characters, tokenised with padding and truncation to 512 tokens, and processed in batches of eight. A softmax gives positive, negative and neutral probabilities. For document $d$ with $J_d$ segments, let $p^{+}_{dj}$ and $p^{-}_{dj}$ be the positive and negative probabilities of segment $j$. Document polarity and the country-level score are
+\begin{equation}
+s_d = \frac{1}{J_d}\sum_{j=1}^{J_d}\left(p^{+}_{dj}-p^{-}_{dj}\right),\qquad
+S^{\mathrm{CB}}_i = \frac{1}{D_i}\sum_{d=1}^{D_i} s_d,
+\label{eq:finbert}
+\end{equation}
+where $D_i$ is the number of documents for country $i$. The score $S^{\mathrm{CB}}_i$ is merged into every month for that country. Because publication dates are not preserved in this aggregation, it is not a month-specific, forward-looking text signal.
+
+\subsection{Features}
+The unit of observation is a country-month $(i,t)$. Twenty-seven predictors go to XGBoost and the LSTM (Table~\ref{tab:vars}); eight go to the ordered-logit baseline. Country and region are used for alignment and subgroup reporting and are not predictors. For a series $x_{i,t}$, the three-month trailing mean and $k$-month lag are
+\begin{equation}
+\bar x_{i,t} = \frac{1}{|\mathcal{S}_{i,t}|}\sum_{s\in\mathcal{S}_{i,t}} x_{i,t-s},\qquad
+L^k x_{i,t} = x_{i,t-k},\quad k\in\{1,2,3\},
+\label{eq:lag}
+\end{equation}
+where $\mathcal{S}_{i,t}\subseteq\{0,1,2\}$ are the offsets available at that point in the country's series. Calendar month $m_t\in\{1,\dots,12\}$ is encoded as
+\begin{equation}
+\phi^{\sin}_t = \sin\!\left(\frac{2\pi m_t}{12}\right),\qquad
+\phi^{\cos}_t = \cos\!\left(\frac{2\pi m_t}{12}\right).
+\label{eq:season}
+\end{equation}
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{The 27 model predictors.}
+\label{tab:vars}
+\begin{tabularx}{\linewidth}{lLl}
+\toprule
+Variable & Definition & Scale\\
+\midrule
+\texttt{S\_CB} & Country-mean FinBERT polarity of central-bank text (Eq.~\ref{eq:finbert}), merged onto every month & Unitless, $-1$ to $1$; static per country\\
+\texttt{S\_MKT} & Country-month market/news tone from stored \texttt{gdelt\_avg\_tone}; marked hardcoded & Tone index\\
+\texttt{S\_CB\_3m}, \texttt{S\_MKT\_3m} & Three-month trailing means of the two sentiment series & As above\\
+\texttt{delta\_bond} & Monthly change in 10-year yield & Percentage points\\
+\texttt{delta\_fx} & Month-on-month change in exchange rate & Fractional return\\
+\texttt{delta\_bond\_3m}, \texttt{delta\_fx\_3m} & Three-month trailing means of the two changes & As above\\
+\texttt{yield\_10y} & Reported or fallback 10-year government yield & Percent\\
+\texttt{inflation} & Annual CPI inflation, repeated monthly & Percent per year\\
+\texttt{gdp\_growth} & Annual GDP growth, repeated monthly & Percent per year\\
+\texttt{debt\_gdp} & Public debt to GDP, repeated monthly & Percent of GDP\\
+\texttt{reserves\_months} & Reserve cover in months of imports, repeated monthly & Months\\
+\texttt{S\_CB\_lag1--3} & \texttt{S\_CB} lagged 1--3 months within country & Unitless\\
+\texttt{S\_MKT\_lag1--3} & \texttt{S\_MKT} lagged 1--3 months & Tone index\\
+\texttt{yield\_lag1--3} & \texttt{yield\_10y} lagged 1--3 months & Percent\\
+\texttt{cls\_lag1--3} & Rating class lagged 1--3 months & Class 0, 1, 2\\
+\texttt{month\_sin}, \texttt{month\_cos} & Seasonal encoding (Eq.~\ref{eq:season}) & Unitless\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Missing within-country values are forward-filled, then backward-filled, then median-imputed. Annual macroeconomic values are repeated across twelve months rather than aligned to publication dates. As a result, \texttt{S\_CB} and its lags are constant within a country and act as country fixed effects rather than a time-varying text signal, and backward filling and retrospective annual data can introduce information that was not available at prediction time. The rating-class lags matter in particular: because ratings do not change in the panel, they let a model reproduce the current class without detecting any new credit event. We record these transformations as implemented, not as valid for prospective forecasting.
+
+\subsection{Rating labels}
+Letter ratings are mapped to three ordered classes $c_{i,t}\in\{0,1,2\}$: 0 for default-related ratings (SD, D, RD, C), 1 for speculative grade (BB+ to CC and Moody's equivalents), and 2 for investment grade (BBB$-$ and above). The target and the auxiliary change indicator are
+\begin{equation}
+y_{i,t} = c_{i,t+1},\qquad \Delta_{i,t} = \operatorname{sgn}(y_{i,t}-c_{i,t}).
+\label{eq:label}
+\end{equation}
+For each country's final month, the missing future class is filled with the current class. In the stored panel, no observation crosses a boundary between these broad classes, so $\Delta_{i,t}=0$ for all 1,428 rows. The current outcome therefore supports class-persistence analysis but not the intended rating-event study. This is the central gap between the project's aim and what has been measured so far.
+
+\subsection{Models}
+
+\paragraph{Ordered logistic regression.} {\sloppy A proportional-odds model uses eight standardised inputs: \texttt{S\_CB\_3m}, \texttt{S\_MKT\_3m}, \texttt{delta\_bond\_3m}, \texttt{delta\_fx\_3m}, \texttt{yield\_10y}, \texttt{gdp\_growth}, \texttt{debt\_gdp} and \texttt{reserves\_months}:\par}
+\begin{equation}
+P(y_{i,t}\le k\mid \mathbf{x}_{i,t}) = \sigma\!\left(\theta_k - \mathbf{x}_{i,t}^{\top}\boldsymbol\beta\right),\qquad k\in\{0,1\},
+\label{eq:ologit}
+\end{equation}
+with $\sigma(z)=1/(1+e^{-z})$, shared coefficients $\boldsymbol\beta$ and thresholds $\theta_0<\theta_1$. It is fitted by maximum likelihood on 408 training rows (statsmodels, BFGS, at most 500 iterations, no regularisation), with the scaler fitted on training data only.
+
+\paragraph{XGBoost.} A gradient-boosted tree classifier uses all 27 standardised predictors with a three-class softmax objective and multiclass log-loss. The grid covered \texttt{n\_estimators} $\in\{200,400\}$, \texttt{max\_depth} $\in\{3,5\}$ and learning rate $\in\{0.05,0.10\}$, with subsample and column sampling fixed at 0.8. Validation accuracy selected 200 trees, depth 3 and learning rate 0.05. The model was then refitted on training plus validation data with class-balanced weights estimated from training labels (random state 42).
+
+\paragraph{Attention LSTM.} The network reads 12-month country histories of the 27 predictors and predicts the next stored class. It has one LSTM layer with 32 hidden units and 20\% dropout. Given hidden states $h_1,\dots,h_{12}$, attention weights and the context vector are
+\begin{equation}
+\alpha_\tau = \frac{\exp(\mathbf{w}^{\top}h_\tau + b)}{\sum_{u=1}^{12}\exp(\mathbf{w}^{\top}h_u + b)},\qquad
+\mathbf{c} = \sum_{\tau=1}^{12}\alpha_\tau h_\tau.
+\label{eq:attn}
+\end{equation}
+The context vector passes through a 32-unit ReLU layer with dropout and a three-logit output; the model has 8,996 parameters. Training uses class-weighted cross-entropy, Adam (learning rate 0.001, weight decay $10^{-4}$), batches of 64, gradient clipping at 1.0, and ReduceLROnPlateau (factor 0.5, patience 5), for up to 50 epochs with early stopping after ten epochs without validation-accuracy improvement. The run stopped at epoch 27. Selection used validation accuracy, not rating-event accuracy.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Model configurations and training settings.}
+\label{tab:config}
+\begin{tabularx}{\linewidth}{lLL}
+\toprule
+Component & Architecture and hyperparameters & Training and selection\\
+\midrule
+FinBERT & \texttt{ProsusAI/finbert}; inference only; 512 tokens; segments $>$20 characters; batch 8 & Country-mean polarity; no task-specific fine-tuning\\
+Ordered logit & 8 inputs; logit link; BFGS; 500 iterations; no regularisation & Fitted on 408 training rows\\
+XGBoost & 27 inputs; \texttt{multi:softmax}; 200 trees; depth 3; LR 0.05; subsample and colsample 0.8; seed 42 & 8-point grid on validation accuracy; refit on train+validation with balanced weights\\
+Attention LSTM & 12 steps $\times$ 27 inputs; 1 layer; hidden 32; dropout 0.2; 8,996 parameters & Weighted cross-entropy; Adam; batch 64; early stopping patience 10; stopped at epoch 27\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:config} summarises the configurations. NumPy and PyTorch seeds were set to 42. The pinned environment is scikit-learn 1.4.2, XGBoost 2.0.3, PyTorch 2.2.2, transformers 4.41.2 and statsmodels 0.14.2; these pins do not by themselves confirm the original run environment.
+
+\subsection{Splits and evaluation}
+The panel is split chronologically: training January 2018--December 2019 (408 rows), validation January 2020--December 2021 (408 rows), and test January 2022--December 2024 (612 rows). The LSTM builds sequences within each split, leaving 204 training, 204 validation and 408 test sequences (January 2023--December 2024). All models are compared on a shared subset of 408 test observations. Scaling is fitted on training data only. This guards against one form of leakage but not against retrospectively built predictors, backward filling or artificial rating persistence.
+
+For $N$ observations with predicted classes $\hat y_n$ and observed classes $y_n$,
+\begin{equation}
+\mathrm{Acc} = \frac{1}{N}\sum_{n}\mathbb{1}[\hat y_n = y_n],\qquad
+\mathrm{MAE}_{\mathrm{ord}} = \frac{1}{N}\sum_{n}\left|\hat y_n - y_n\right|,
+\label{eq:acc}
+\end{equation}
+\begin{equation}
+F1_k = \frac{2P_kR_k}{P_k+R_k},\qquad \text{Macro-F1} = \frac{1}{3}\sum_{k=0}^{2}F1_k,
+\label{eq:f1}
+\end{equation}
+where $P_k$ and $R_k$ are precision and recall for class $k$. We also report one-versus-rest ROC AUC where probabilities are available, and the regional error gap
+\begin{equation}
+\Delta\mathrm{MAE} = \mathrm{MAE}^{\mathrm{Africa}}_{\mathrm{ord}} - \mathrm{MAE}^{\mathrm{benchmark}}_{\mathrm{ord}}.
+\label{eq:gap}
+\end{equation}
+These measure agreement on broad rating classes. Because country-months are not independent and the panel contains no real transitions, they do not measure early-warning accuracy, lead time or calibration of rating-change probabilities. We treat all of them as exploratory.
+
+%======================================================================
+\section{Preliminary Results}
+%======================================================================
+
+\subsection{Model comparison}
+
+\begin{table}[t]
+\centering\small
+\caption{Preliminary classification results on the shared 408-observation test subset (original runs). These measure broad-class agreement, not rating-change forecasting.}
+\label{tab:results}
+\begin{tabular}{lcccc}
+\toprule
+Model & Accuracy & Ordinal MAE & Macro-F1 & OvR AUC\\
+\midrule
+Ordered logistic regression$^{*}$ & 0.5858 & 0.4142 & 0.5665 & not reported\\
+XGBoost & 0.8529 & 0.1471 & 0.7993 & 0.9354\\
+Attention LSTM & \textbf{0.9387} & \textbf{0.0613} & \textbf{0.8626} & \textbf{0.9435}\\
+\bottomrule
+\multicolumn{5}{l}{\footnotesize $^{*}$From a later export; an earlier run reported different ordered-logit and XGBoost values.}
+\end{tabular}
+\end{table}
+
+On the broad-class task, the attention LSTM has the highest accuracy (93.87\%) and macro-F1 (0.863), followed by XGBoost (85.29\%, 0.799) and ordered logit (58.58\%, 0.567) (Table~\ref{tab:results}). In every case ordinal MAE equals one minus accuracy, so all errors are between adjacent classes. An earlier run gave different ordered-logit and XGBoost accuracies; we report the shared-subset values as recorded rather than treating the two runs as replications. None of these results has been revalidated on a point-in-time rating-event dataset.
+
+\subsection{Class persistence}
+The model-ready matrix has 672 investment-grade, 588 speculative-grade and 168 default-category observations. The rating-change field is zero throughout. A model that simply carries forward the current class is therefore the essential benchmark for the intended question, and the models above, which receive lagged rating classes as inputs, are measured on constructed next-month categories in a panel where categories never change. The evidence shows that the pipeline runs end to end as a classification system. It does not show that it gives early warning of downgrades.
+
+\subsection{Regional error}
+Africa-minus-benchmark ordinal-MAE gaps are 0.1725 for ordered logit, 0.2778 for XGBoost and 0.1157 for the attention LSTM. Errors are higher for the African group in all three models. These are differences in prediction error within the constructed dataset. They do not establish unequal treatment by rating agencies or explain the regional differences, which could reflect class prevalence, sample construction, constructed sentiment variables or data availability. Direction-accuracy values were also computed but are not used here, because the label series contains no changes and the calculation relies on an imperfect proxy for the current class.
+
+%======================================================================
+\section{Discussion and Limitations}
+%======================================================================
+
+The pipeline produces predictions and performance summaries across three learner families, but it does not yet answer the main research question. The key limitation is the difference between a panel of persistent rating categories and a verified, dated record of real upgrades and downgrades. Since current and future classes never differ in the model-ready data, high category accuracy is compatible with the models adding little new information about actual rating transitions.
+
+The second limitation is input timing and provenance. Hardcoded market tone, summarised central-bank records, fallback bond and exchange-rate series, and backward-filled variables mean that some inputs may not match what was observable when a prediction would have been made. Annual macroeconomic values are carried across months without release dates. The country-constant \texttt{S\_CB} means the text channel currently acts as a country effect, so RQ1 cannot yet be tested. The current evidence therefore does not support claims that sentiment improves forecasting, that the LSTM gives a reliable advantage, or that the model can forecast rating actions months ahead.
+
+The regional gaps raise questions worth pursuing, since errors are consistently larger for African countries, but they need controls for sample size, country composition and estimation uncertainty before they can be interpreted.
+
+%======================================================================
+\section{Next Phase}
+%======================================================================
+
+The next phase turns the pipeline into a genuine rating-event study. Table~\ref{tab:plan} lists the planned work against the gaps identified above.
+
+\begin{table}[t]
+\centering\small
+\caption{Planned work for the next phase.}
+\label{tab:plan}
+\begin{tabularx}{\linewidth}{lL}
+\toprule
+Gap in current stage & Planned change\\
+\midrule
+No real rating transitions & Build a verified event history from all three agencies with announcement dates, effective dates, outlook and watch actions, and full notch-level scales.\\
+Broad 3-class target & Define the target as a verified upgrade or downgrade (notch-level) within horizon $h$ of a forecast origin, e.g.\ $h\in\{3,6,12\}$ months.\\
+Static text signal & Collect dated original central-bank statements and news; score each with FinBERT and aggregate by publication month; test fine-tuning on locally relevant financial text~\citep{terblanche2021}.\\
+Hardcoded market tone & Replace with a verified GDELT extraction or another documented news-tone source.\\
+Look-ahead in features & Remove backward filling; align macroeconomic data to historical release dates (vintages); use only data available at each origin.\\
+Weak baselines & Compare against rating persistence, outlook-based rules, macro-only, market-only, text-only and combined models.\\
+Class-agreement metrics & Report event recall, false-alarm rate, lead time, precision--recall AUC, Brier score and calibration of event probabilities, with country-clustered uncertainty.\\
+Small sample & Expand country coverage and period; consider pooled event-history or survival models suited to rare events.\\
+Regional gap & Compare regions with controls for sample size and composition, and with confidence intervals.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Formally, for country $i$ at origin $t$, the planned target is
+\begin{equation}
+E_{i,t}^{(h)} = \mathbb{1}\!\left[\text{verified downgrade (or upgrade) of country } i \text{ in } (t,\,t+h]\right],
+\label{eq:event}
+\end{equation}
+predicted from features $\mathbf{x}_{i,\le t}$ built only from information published by $t$. The main test is whether a combined text-and-market model improves event recall and lead time over rating persistence and over macro-only and market-only models, at a fixed false-alarm rate.
+
+%======================================================================
+\section{Conclusion}
+%======================================================================
+
+This project asks whether financial language and market dynamics can add timely information to sovereign risk assessments for African and emerging economies. At this stage, it contributes an open pipeline that combines FinBERT-scored central-bank text with market and macroeconomic signals, three implemented model families, and preliminary results on a broad rating-class task. Those results show the system works end to end, but because broad rating classes never change in the current panel and several inputs are not point-in-time, they do not yet measure the ability to forecast rating changes. The next phase, built on a verified dated event history, point-in-time features and evaluation against rating persistence on real transitions, will test that question directly.
+
+%======================================================================
+\begin{thebibliography}{29}
+\small
+\setlength{\itemsep}{2pt}
+
+\bibitem[Amstad et~al.(2020)]{amstad2020}
+Amstad, M., Packer, F., and Shek, J. (2020). Does sovereign risk in local and foreign currency differ? \emph{Journal of International Money and Finance}, 101, 102099.
+
+\bibitem[Apel and Stroh(2025)]{apel2025}
+Apel, M. and Stroh, M. (2025). Breaking (up) news: How current and forward-looking information impact US Treasury yield dynamics. SSRN Working Paper.
+
+\bibitem[Bernoth and Herwartz(2021)]{bernoth2021}
+Bernoth, K. and Herwartz, H. (2021). Exchange rates, foreign currency exposure and sovereign risk. \emph{Journal of International Money and Finance}, 117, 102454.
+
+\bibitem[Bonelli(2025)]{bonelli2025}
+Bonelli, M.~I. (2025). Forward-looking drivers of US equity risk premium: Evidence from a decade of shocks. SSRN Working Paper No.~5278574.
+
+\bibitem[Canbalo\u{g}lu et~al.(2019)]{canbaloglu2019}
+Canbalo\u{g}lu, B., Alp, \"{O}.~S., and K\"{u}\c{c}\"{u}kkocao\u{g}lu, G. (2019). Are emerging market economies subject to credit rating bias? Evidence from South Africa, Hungary and Turkey cases. \emph{\.{I}\c{s}letme Ara\c{s}t\i rmalar\i{} Dergisi}, 11(2), 1068--1078.
+
+\bibitem[Correia et~al.(2022)]{correia2022}
+Correia, F., Madureira, A.~M., and Bernardino, J. (2022). Deep neural networks applied to stock market sentiment analysis. \emph{Sensors}, 22(12), 4409.
+
+\bibitem[Della~Corte et~al.(2022)]{dellacorte2022}
+Della Corte, P., Sarno, L., Schmeling, M., and Wagner, C. (2022). Exchange rates and sovereign risk. \emph{Management Science}, 68(8), 5591--5617.
+
+\bibitem[Equiza et~al.(2024)]{equiza2024}
+Equiza, J., Gimeno, R., Moreno, A., and Thomas, C. (2024). Evaluating the yield curve effects of central bank asset purchases under a forward-looking supply factor. \emph{European Economic Review}, 165, 104744.
+
+\bibitem[Goda and Priewe(2020)]{goda2020}
+Goda, T. and Priewe, J. (2020). Determinants of real exchange rate movements in 15 emerging market economies. \emph{Brazilian Journal of Political Economy}, 40, 214--237.
+
+\bibitem[Gossel and Mutize(2025)]{gossel2025}
+Gossel, S. and Mutize, M. (2025). The effect of sovereign credit ratings on democracy in sub-Saharan Africa. \emph{International Journal of Emerging Markets}, 20(13), 223--243.
+
+\bibitem[Karanikola et~al.(2023)]{karanikola2023}
+Karanikola, A., Davrazos, G., Liapis, C.~M., and Kotsiantis, S. (2023). Financial sentiment analysis: Classic methods vs.\ deep learning models. \emph{Intelligent Decision Technologies}, 17(4), 893--915.
+
+\bibitem[Keng(2025)]{keng2025}
+Keng, A.~L. (2025). Assessing the influence of international credit rating agencies on investment and development in Sahelian African states. \emph{Scholars Journal of Arts, Humanities and Social Sciences}, 8, 269--281.
+
+\bibitem[Korsah and Mensah(2025)]{korsah2025}
+Korsah, D. and Mensah, L. (2025). Predicting crises on the African frontier stock markets with investor sentiment indicators: A machine learning approach. \emph{Journal of International Technology and Information Management}, 33(1), 116--143.
+
+\bibitem[Lefatsa et~al.(2025)]{lefatsa2025}
+Lefatsa, P.~M., Msomi, S., Muguto, H.~T., Muguto, L., and Muzindutsi, P.~F. (2025). An empirical analysis of the impact of global risk sentiment, gold prices, and interest rate differentials on exchange rate dynamics in South Africa. \emph{International Journal of Financial Studies}, 13(3), 120.
+
+\bibitem[Mcwera and Mba(2023)]{mcwera2023}
+Mcwera, A. and Mba, J.~C. (2023). Predicting stock market direction in South African banking sector using ensemble machine learning techniques. \emph{Data Science in Finance and Economics}, 3(4), 401--426.
+
+\bibitem[Meyer and Mothibi(2021)]{meyer2021}
+Meyer, D.~F. and Mothibi, L. (2021). The effect of risk rating agencies' decisions on economic growth and investment in a developing country: The case of South Africa. \emph{Journal of Risk and Financial Management}, 14(7), 288.
+
+\bibitem[Moench and Soofi-Siavash(2022)]{moench2022}
+Moench, E. and Soofi-Siavash, S. (2022). What moves Treasury yields? \emph{Journal of Financial Economics}, 146(3), 1016--1043.
+
+\bibitem[Mutize and Nkhalamba(2021)]{mutize2021}
+Mutize, M. and Nkhalamba, M.~P. (2021). International credit rating agencies in Africa: Perceptions, trends and challenges. \emph{International Journal of Sustainable Economy}, 13(1), 55--71.
+
+\bibitem[Muzindutsi et~al.(2025)]{muzindutsi2025}
+Muzindutsi, P.~F., Govender, T.~K., Nkwanyana, N., Zulu, S., Myeni, N., Khuzwayo, S., and Dube, F. (2025). The effect of disaggregated country risk on foreign portfolio investment flows in South Africa. \emph{Economic and Business Review}, 27(3), 130--140.
+
+\bibitem[Nhlapho and Muzindutsi(2020)]{nhlapho2020}
+Nhlapho, R. and Muzindutsi, P.~F. (2020). The impact of disaggregated country risk on the South African equity and bond market. \emph{International Journal of Economics and Finance Studies}, 12(1), 189--203.
+
+\bibitem[Patom\"{a}ki(2024)]{patomaki2024}
+Patom\"{a}ki, O. (2024). Critical perspectives on credit rating agencies: Context, power and alternatives. \emph{Critique}, 47(1), 1--32.
+
+\bibitem[{\'S}lusarczyk et~al.(2020)]{slusarczyk2020}
+{\'S}lusarczyk, B., Meyer, D.~F., and Neethling, J.~R. (2020). An evaluation of the relationship between government bond yields, exchange rates and other monetary variables: The South African case. \emph{Journal of Contemporary Management}, 17(2), 523--549.
+
+\bibitem[Terblanche and Marivate(2021)]{terblanche2021}
+Terblanche, M. and Marivate, V. (2021). Towards financial sentiment analysis in a South African landscape. In \emph{International Cross-Domain Conference for Machine Learning and Knowledge Extraction}, pp.~185--202. Springer.
+
+\bibitem[Xu and Keselj(2019)]{xu2019}
+Xu, Y. and Keselj, V. (2019). Stock prediction using deep learning and sentiment analysis. In \emph{2019 IEEE International Conference on Big Data}, pp.~5573--5580. IEEE.
+
+\end{thebibliography}
+
+%======================================================================
+\appendix
+\section{Code and Reproducibility}
+%======================================================================
+
+The implementation is public at\\ \url{https://github.com/George-techie/sovereign-credit-rating-prediction}. The repository holds raw and processed data, four sequential notebooks (data collection, feature engineering, model training, evaluation), Python modules with unit tests, saved models and predictions, and a pinned environment (Table~\ref{tab:repo}).
+
+\begin{table}[H]
+\centering\footnotesize
+\caption{Map from sections of this paper to the repository.}
+\label{tab:repo}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{6.6cm}L}
+\toprule
+Section & Repository location & Contents\\
+\midrule
+Data sources & \texttt{data/raw/}; \texttt{notebooks/01\_data\_download.ipynb}; \texttt{src/data.py} & Ratings, macro, FX, yields, market tone, central-bank text\\
+Features and FinBERT & \texttt{notebooks/02\_feature\_\allowbreak engineering.ipynb}; \texttt{src/features.py}; \texttt{data/processed/} & Sentiment scoring, 27 predictors, model-ready panel\\
+Models & \texttt{notebooks/03\_model\_training.ipynb}; \texttt{src/train.py}; \texttt{config/config.yaml} & Ordered logit, XGBoost, attention LSTM\\
+Evaluation & \texttt{notebooks/04\_evaluation\_\allowbreak bias\_analysis.ipynb}; \texttt{src/evaluate.py}; \texttt{src/metrics.py}; \texttt{results/full\_metrics\_table.csv}; \texttt{results/model\_summary.csv} & Classification metrics and Table~\ref{tab:results}\\
+Regional error & \texttt{src/bias\_analysis.py}; \texttt{results/bias\_analysis.csv}; \texttt{results/direction\_accuracy.csv} & Africa-minus-benchmark gaps\\
+Reproducibility & \texttt{requirements.txt}; \texttt{Dockerfile}; \texttt{tests/}; \texttt{results/} (\texttt{scaler.pkl}, \texttt{xgboost\_model.json}, \texttt{lstm\_best.pt}) & Environment, tests, saved artefacts\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}
