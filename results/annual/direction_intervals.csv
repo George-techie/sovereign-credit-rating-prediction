@@ -1,0 +1,5 @@
+Model,Downgrade recall low,Downgrade recall high,Downgrade precision low,Downgrade precision high,Upgrade recall low,Upgrade recall high,Upgrade precision low,Upgrade precision high
+Persistence (no change),0.0,0.0,,,0.0,0.0,,
+Outlook rule,0.4651,0.7179,0.2933,0.5439,0.15,0.4571,0.2105,0.5556
+XGBoost direction [fundamentals],0.0909,0.2708,0.1,0.2667,0.0,0.261,0.0,0.4444
+XGBoost direction [fundamentals+rating],0.1951,0.4324,0.2105,0.4186,0.0936,0.3846,0.125,0.381

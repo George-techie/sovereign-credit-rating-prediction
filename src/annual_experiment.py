@@ -188,21 +188,80 @@ def fit_direction_xgboost(X_train, d_train, X_val, d_val, X_test):
     return model.predict(X_test).astype(int) - shift
 
 
+def outlook_rule(test):
+    """The obvious challenger: move in the direction of a non-stable outlook.
+
+    A negative outlook (or watch) predicts a downgrade, a positive one an
+    upgrade, a stable or developing one no change.
+    """
+    return np.sign(test["outlook_score"].to_numpy()).astype(int)
+
+
+def _direction_counts(true_direction, predicted_direction, direction):
+    flagged = predicted_direction == direction
+    actual = true_direction == direction
+    hits = int((flagged & actual).sum())
+    return hits, int(flagged.sum()), int(actual.sum())
+
+
 def direction_metrics(true_direction, predicted_direction, model_name):
+    """Recall, precision and false alarms for downgrades and upgrades.
+
+    Recall alone flatters a model that flags many moves: precision and the
+    count of false alarms show what each caught move costs.
+    """
     true_direction = np.asarray(true_direction)
     predicted_direction = np.asarray(predicted_direction)
-    recalls = recall_score(true_direction, predicted_direction, labels=DIRECTIONS,
-                           average=None, zero_division=0)
-    return {
+    row = {
         "Model": model_name,
         "Accuracy": round(accuracy_score(true_direction, predicted_direction), 4),
         "Macro F1": round(f1_score(true_direction, predicted_direction, labels=DIRECTIONS,
                                    average="macro", zero_division=0), 4),
-        "Downgrade recall": round(recalls[0], 4),
-        "Upgrade recall": round(recalls[2], 4),
-        "Downgrades": int((true_direction == -1).sum()),
-        "Upgrades": int((true_direction == 1).sum()),
     }
+    for name, direction in (("Downgrade", -1), ("Upgrade", 1)):
+        hits, flagged, actual = _direction_counts(true_direction, predicted_direction, direction)
+        row[f"{name} recall"] = round(hits / actual, 4) if actual else None
+        row[f"{name} precision"] = round(hits / flagged, 4) if flagged else None
+        row[f"{name}s flagged"] = flagged
+        row[f"{name} false alarms"] = flagged - hits
+    row["Downgrades"] = int((true_direction == -1).sum())
+    row["Upgrades"] = int((true_direction == 1).sum())
+    return row
+
+
+def direction_intervals(test, predictions, n_boot=2000, level=0.90, seed=SEED):
+    """Country-bootstrap intervals for downgrade and upgrade recall and precision.
+
+    Whole countries are resampled with replacement, because a country's rating
+    moves are correlated across years. With about 46 downgrades and 31
+    upgrades the intervals are wide, and they should be reported as such.
+    """
+    rng = np.random.default_rng(seed)
+    countries = test["country"].to_numpy()
+    unique = np.unique(countries)
+    rows_of = {c: np.flatnonzero(countries == c) for c in unique}
+    true_direction = test["next_direction"].to_numpy()
+    tail = (1 - level) / 2
+    out = []
+    for name, predicted in predictions.items():
+        predicted = np.asarray(predicted)
+        draws = {key: [] for key in ("Downgrade recall", "Downgrade precision",
+                                     "Upgrade recall", "Upgrade precision")}
+        for _ in range(n_boot):
+            idx = np.concatenate([rows_of[c] for c in rng.choice(unique, len(unique))])
+            for label, direction in (("Downgrade", -1), ("Upgrade", 1)):
+                hits, flagged, actual = _direction_counts(true_direction[idx], predicted[idx],
+                                                          direction)
+                if actual:
+                    draws[f"{label} recall"].append(hits / actual)
+                if flagged:
+                    draws[f"{label} precision"].append(hits / flagged)
+        row = {"Model": name}
+        for key, values in draws.items():
+            row[f"{key} low"] = round(float(np.quantile(values, tail)), 4) if values else None
+            row[f"{key} high"] = round(float(np.quantile(values, 1 - tail)), 4) if values else None
+        out.append(row)
+    return pd.DataFrame(out)
 
 
 # ------------------------------------------------------------ regional analysis

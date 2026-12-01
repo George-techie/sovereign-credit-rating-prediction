@@ -16,8 +16,8 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.annual_experiment import (  # noqa: E402
     FEATURE_SETS, class_metrics_on_changes, country_sequences, direction_metrics,
-    fit_direction_xgboost, fit_lstm, fit_ordered_logit, fit_xgboost_class, metrics_table,
-    notch_residuals_by_region, persistence, prepare_matrices, regional_accuracy,
+    direction_intervals, fit_direction_xgboost, fit_lstm, fit_ordered_logit, fit_xgboost_class, metrics_table,
+    notch_residuals_by_region, outlook_rule, persistence, prepare_matrices, regional_accuracy,
     split_by_target_year,
 )
 from src.annual_panel import build_annual_panel, modelling_rows  # noqa: E402
@@ -56,14 +56,16 @@ def main():
     train, val, test = split_by_target_year(rows)
 
     predictions = {"Persistence (same class)": persistence(test)}
-    direction_rows = [direction_metrics(test["next_direction"], np.zeros(len(test)),
-                                        "Persistence (no change)")]
+    directions = {"Persistence (no change)": np.zeros(len(test), dtype=int),
+                  "Outlook rule": outlook_rule(test)}
     for name, features in FEATURE_SETS.items():
         class_predictions, direction = run_feature_set(panel, train, val, test, name, features)
         predictions.update(class_predictions)
-        direction_rows.append(direction_metrics(test["next_direction"], direction,
-                                                f"XGBoost direction [{name}]"))
+        directions[f"XGBoost direction [{name}]"] = direction
 
+    direction_rows = [direction_metrics(test["next_direction"], predicted, name)
+                      for name, predicted in directions.items()]
+    intervals = direction_intervals(test, directions)
     metrics = metrics_table(test, predictions)
     changes = class_metrics_on_changes(test, predictions)
     regional = regional_accuracy(test, predictions)
@@ -73,9 +75,11 @@ def main():
 
     metrics.to_csv(OUT / "class_metrics.csv", index=False)
     pd.DataFrame(direction_rows).to_csv(OUT / "direction_metrics.csv", index=False)
+    intervals.to_csv(OUT / "direction_intervals.csv", index=False)
     regional.to_csv(OUT / "regional_accuracy.csv", index=False)
     residuals.to_csv(OUT / "notch_residuals_by_region.csv", index=False)
-    test.assign(**{name: np.asarray(p) for name, p in predictions.items()}).to_csv(
+    test.assign(**{name: np.asarray(p) for name, p in predictions.items()},
+                **{f"Direction: {name}": np.asarray(p) for name, p in directions.items()}).to_csv(
         OUT / "test_predictions.csv", index=False)
     scored[["country", "region", "year", "next_notch", "predicted_notch", "residual"]].to_csv(
         OUT / "notch_residuals_test.csv", index=False)
